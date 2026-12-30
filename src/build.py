@@ -275,6 +275,7 @@ def solid(poles=True):
     import re; from hits import solid_points; F = lambda pat: solid_points(np.concatenate([V[I][:, :3].reshape(-1, 3, 3) for n, V, I, *_ in a.MESH if re.match(pat, n)]).astype(float)[:, :, [0, 2, 1]] * (1, -1, 1)); return np.vstack([F(r'\d+WALL_(?!bank)' if poles else r'\d+WALL_(?!bank|pole|box)'), F(r'\d+WALL_bank') - (0, 0, .4)])
 
 
+JOIN = [(63, 4858., 4872., -1)]                        # road, from, to metres, side (1 left): a barrier over the gap between a barrier's end and a bridge railing, 9 m above another road
 def guard():
     """A barrier wherever a car could leave the seal and fall: beside a drop with nothing in the way, where the barriers of ground, decks and tunnels leave a gap between them."""
     import re; from hits import Hit, open_edges, solid_points
@@ -284,6 +285,7 @@ def guard():
         for k in runs(bad, 2):
             q = np.c_[p[k], z[k]]; s = np.r_[0, np.cumsum(np.hypot(*np.diff(q[:, :2], axis=0).T))]; w = np.arange(0, s[-1] + .01, 1.); q = np.stack([np.interp(w, s, q[:, c]) for c in range(3)], 1)
             if len(q) > 2: rail('barrier', q, (False, False)); tot += s[-1]; places.append((i, 'left' if sd > 0 else 'right', int(k[0] * STEP), int(k[-1] * STEP)))
+    for i, a_, b_, sd in JOIN: r = R[i]; k = np.arange(int(a_ / STEP), int(b_ / STEP) + 1); o = sd * (r['w'][k] / 2 + .12); rail('barrier', np.c_[r['c'][k] + r['n'][k] * o[:, None], r['h'][k] + r['x'][k] * o], (True, False))
     lap(f'{tot:.0f} m of barrier beside open drops: {places}')
 
 
