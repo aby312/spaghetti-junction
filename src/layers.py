@@ -97,10 +97,13 @@ def main():
         k = (near_(hit > 0, 3) > 0) & (r['lev'] == 0) & (near_(r['lev'] == -1, 41) > 0); add += int(k.sum()); r['lev'][k] = -1
     say(add * STEP, 'm more of road under cover, below another road')
     # a road that passes over another one is a bridge there, also where the land beside it is as high: one ground cannot hold both, and the seal hung down like a wall across the lower road
-    l = np.concatenate([r['lev'] for r in R]); add = 0
+    from roads import seal_width
+    l = np.concatenate([r['lev'] for r in R]); add = 0; lw = np.concatenate([seal_width(N, r) for r in R])
     for r in R:
         hit = np.zeros(len(r['h']), bool)
         for o in (-.3, 0, .3): p = r['c'] + r['n'] * (r['w'] * o)[:, None]; d, j = tree.query(p, 30, distance_upper_bound=16.); ok = np.isfinite(d); j = np.where(ok, j, 0); e = p[:, None] - c[j]; dh = r['h'][:, None] - h[j]; hit |= (ok & (np.abs((e * t[j]).sum(2)) < STEP) & (np.abs((e * n[j]).sum(2)) < w[j] / 2 + 1.) & (dh > 2.5) & (dh < 20) & (l[j] == 0)).any(1)
+        for sd in (-1, 1):                          # or if only the edges of their lanes lie over one another
+            p = r['c'] + r['n'] * (sd * seal_width(N, r) / 2)[:, None]; d, j = tree.query(p, 30, distance_upper_bound=16.); ok = np.isfinite(d); j = np.where(ok, j, 0); e = p[:, None] - c[j]; dh = r['h'][:, None] - h[j]; hit |= (ok & (np.abs((e * t[j]).sum(2)) < STEP) & (np.abs((e * n[j]).sum(2)) < lw[j] / 2 + .5) & (dh > 2.5) & (dh < 20) & (l[j] == 0)).any(1)
         k = (near_(hit, 5) > 0) & (r['lev'] == 0); add += int(k.sum()); r['lev'][k] = 1
     say(add * STEP, 'm more of road on a deck, above another road')
     say('km on the ground, on decks, covered:', [round(sum((r['lev'] == l).sum() for r in R) * STEP / 1e3, 1) for l in (0, 1, -1)])
@@ -127,8 +130,10 @@ def main():
     say('square metres of deck steeper than any road taken out:', cuts); D.sort(key=lambda d: -int(d['m'].sum())); say(len(D), 'decks of', round(sum(d['m'].sum() for d in D) / 1e4, 1), 'hectares; biggest', [int(d['m'].sum()) for d in D[:8]], 'cells doubled inside one deck:', sum(d['twice'] for d in D))
     # ground: the roads' own shape, eased into the land over 3 m past the seal
     S, V, B, BH = np.zeros(NX * NY), np.zeros(NX * NY), np.zeros(NX * NY), np.zeros(NX * NY); rib = [q for r in R for q in parts(r, r['lev'] == 0, 1.5)]              # stretch by stretch: a road can lie beside itself, and one stretch names a place only once
-    for i, h, w in rib:                # who is deepest inside its own seal owns the place; others are mixed in only where they agree with it, or two roads with a wall between them would become one slope
-        q = w * np.exp(-np.abs(h - G0.ravel()[i]) / .12) + 1e-9 * w; k = q > B[i]; BH[i[k]] = h[k]; B[i[k]] = q[k]                 # and the measured ground says which of two is right
+    # but a road always keeps the ground under its own lanes: only shoulders are given away
+    core = [np.concatenate([q[0] for q in parts(dict(r, w=seal_width(N, r) + 1.), r['lev'] == 0)] or [np.zeros(0, int)]) for r in R]; ribr = [n for n, r in enumerate(R) for q in parts(r, r['lev'] == 0, 1.5)]
+    for (i, h, w), rn in zip(rib, ribr):                # who is deepest inside its own seal owns the place; others are mixed in only where they agree with it, or two roads with a wall between them would become one slope
+        q = w * np.exp(-np.abs(h - G0.ravel()[i]) / .12) + 1e-9 * w + np.isin(i, core[rn]); k = q > B[i]; BH[i[k]] = h[k]; B[i[k]] = q[k]                 # and the measured ground says which of two is right
     for i, h, w in rib: k = np.abs(h - BH[i]) < .45; np.add.at(S, i[k], (h * w)[k]); np.add.at(V, i[k], w[k])
     m = V > 0; road = m.reshape(NY, NX); RH = np.where(m, S / np.maximum(V, 1e-9), 0).reshape(NY, NX); dist, idx = distance_transform_edt(~road, return_indices=True); near = dist < 6; diff = (RH - G0)[idx[0], idx[1]]; f = np.clip(1 - dist / 3, 0, 1); f = f * f * (3 - 2 * f); small = np.abs(diff) < .6; G = np.where(road, RH, np.where(near & small, G0 + diff * f, G0)).astype('f4'); say('ground: roads moved it by', round(float(np.abs((RH - G0)[road]).mean()) * 100, 1), 'cm on average')
     was = road.copy()
