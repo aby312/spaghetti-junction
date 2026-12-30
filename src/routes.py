@@ -18,7 +18,7 @@ def tour(W):
     return best[1]
 
 
-PARK = -50 - 4 * np.arange(24)                      # freeroam: 24 places in a row on the left edge of the motorway, 100 to 284 m before the line, facing along it, so that a car can simply drive off (no pit lane there); points of the line, 2 m each
+PARK = 60 + 7 * np.arange(24)                       # freeroam: 24 places along the left edge of the motorway, 120 to 442 m after the line, 14 m apart and turned 22 degrees towards the road, so that a car drives off past the one in front (no pit lane there); points of the line, 2 m each
 LOOP = ((1022., 423.), (1192., 500.), (1335., 622.), (1331., 607.), (1197., 458.), (1089., 328.), (1064., 437.))       # places the drift loop goes by, in order
 
 
@@ -75,12 +75,12 @@ def layout(W, stem, name, path):
     s = np.r_[0, np.cumsum(np.hypot(*np.diff(np.vstack([p, p[:1]]), axis=0).T))]; n = int(s[-1] / 2); q = np.linspace(0, s[-1], n, endpoint=False); f = lambda v: np.interp(q, s, np.r_[v, v[0]]); p = np.c_[f(p[:, 0]), f(p[:, 1])]; z = f(z); p = G1(p, 1.2 if drift else 5., axis=0, mode='wrap')
     t = np.roll(p, -1, 0) - np.roll(p, 1, 0); t /= np.hypot(*t.T)[:, None]; N = np.c_[-t[:, 1], t[:, 0]]; und = np.zeros(n, bool); d, j = W.TREE.query(p, 8); ok = np.abs(W.SH[j] - z[:, None]) < 1.; j = j[np.arange(n), np.where(ok.any(1), ok.argmax(1), 0)]; e = p - W.SC[j]; own = W.SH[j] + W.SG[j] * (e * W.ST[j]).sum(1) + W.SX[j] * (e * W.SN[j]).sum(1); z = np.where(W.SL[j] == -1, own, W.top(p, own)); half = np.where(W.onpad(p), 3., W.SW[j] / 2); x = W.SX[j] * np.sign((W.ST[j] * t).sum(1)); L, R = half.copy(), half.copy()
     if not drift:                                          # between the walls, and early in the lanes it needs
-        import line; p, L, R = line.ease(p, z, x, half, W.solid()); t, N = line.frame(p); d, j = W.TREE.query(p, 8); ok = np.abs(W.SH[j] - z[:, None]) < 1.; j = j[np.arange(n), np.where(ok.any(1), ok.argmax(1), 0)]; e = p - W.SC[j]; own = W.SH[j] + W.SG[j] * (e * W.ST[j]).sum(1) + W.SX[j] * (e * W.SN[j]).sum(1); z = np.where(W.SL[j] == -1, own, W.top(p, own)); x = W.SX[j] * np.sign((W.ST[j] * t).sum(1))
+        import line; own_ = W.SR[j]; T_ = W.cKDTree(p); W.mend(line.mend(p, z, x, half, W.solid(False), lambda q, h: W.within(q, h, -.05, skip=own_[T_.query(q)[1]], lanes=True, flat=2.))); p, L, R = line.ease(p, z, x, half, W.solid()); t, N = line.frame(p); d, j = W.TREE.query(p, 8); ok = np.abs(W.SH[j] - z[:, None]) < 1.; j = j[np.arange(n), np.where(ok.any(1), ok.argmax(1), 0)]; e = p - W.SC[j]; own = W.SH[j] + W.SG[j] * (e * W.ST[j]).sum(1) + W.SX[j] * (e * W.SN[j]).sum(1); z = np.where(W.SL[j] == -1, own, W.top(p, own)); x = W.SX[j] * np.sign((W.ST[j] * t).sum(1))
     half, off = (L + R) / 2, (R - L) / 2
     # begin on the long straight of the Northwestern, west of the junction
     i0 = int(np.argmin(np.hypot(*(p - ((1250, 531) if drift else (-1500, -990))).T) + 1e3 * (t[:, 0] < 0))); roll = lambda v: np.roll(v, -i0, 0); p, z, t, N, half, off, x = map(roll, (p, z, t, N, half, off, x)); L, R = half - off, half + off
-    if not drift:                                          # room for the row of parked cars: the line's side limit closes in before it
-        edge = L.copy(); m = L.copy(); m[PARK - 6] -= 3.; L = np.minimum(L, line.early(m, 2.)); half, off = (L + R) / 2, (R - L) / 2
+    if not drift:                                          # grid and parked cars: the field stays together in the middle
+        edge = L.copy(); k = np.arange(-130, PARK[-1] + 8); m = L.copy(); m[k] = np.minimum(m[k], 5.); L = np.minimum(L, line.early(m, 2.)); m = R.copy(); m[k] = np.minimum(m[k], 5.); R = np.minimum(R, line.early(m, 2.)); half, off = (L + R) / 2, (R - L) / 2
     A = ax(np.c_[p, z]); w = np.linspace(-1, 1, 7); O = half[:, None] * w; RV = ax(np.concatenate([p[:, None] + N[:, None] * O[..., None], (z[:, None] + x[:, None] * O)[..., None]], -1).reshape(-1, 3)).reshape(n, 7, 3); Lf = np.c_[N[:, 0], 0 * z, -N[:, 1]]; ds = np.r_[0, np.linalg.norm(np.diff(A, axis=0), axis=1)]; pay, _, S, _ = g.line_data(A, A, Lf, O, RV, half, off); r = np.array([q['radius'] for q in pay]); v = np.minimum(np.sqrt(9. * r), 55.)
     for _ in range(2):
         v[0] = min(v[0], v[-1])
@@ -90,8 +90,8 @@ def layout(W, stem, name, path):
     acc = np.gradient(v ** 2 / 2) / np.maximum(ds, .5); X = np.array([[v[i], acc[i] > -.5, np.clip(-acc[i] / 9, 0, 1), 0, q['radius'], q['sides_0'], q['sides_1'], q['camber'], q['direction'], *[q['normal'][c] for c in 'xyz'], ds[i], *[q['forwardVector'][c] for c in 'xyz'], 0, q['grade']] for i, q in enumerate(pay)], '<f4'); sec = float((ds[1:] / v[1:]).sum()); UI = D / 'ui' / stem; D = D / stem; [k.mkdir(parents=True, exist_ok=True) for k in (D / 'ai', D / 'data', UI)]
     def ai(name, m): Q = np.zeros(m, [('p', '<3f4'), ('d', '<f4'), ('i', '<i4')]); Q['p'] = A[:m] + (0, .35, 0); Q['d'] = S[:m]; Q['i'] = np.arange(m); (D / 'ai' / name).write_bytes(struct.pack('<4i', 7, m, int(sec * 1000), 0) + Q.tobytes() + struct.pack('<i', m) + X[:m].tobytes() + a.near_points(Q['p']))
     ai('fast_lane.ai', n); pitlane(W, D)
-    def spot(i, o, up): i = i % n; f = np.r_[t[i], (z[(i + 2) % n] - z[i - 2]) / 8]; f = np.array([f[0], f[2], -f[1]]); f /= np.linalg.norm(f); l = np.array([N[i][0], 0, -N[i][1]]); u = np.cross(f, l); q = p[i] + N[i] * o; return np.array([[*l, 0], [*u, 0], [*f, 0], [*ax(np.array([[*q, z[i] + x[i] * o]]))[0] + (0, up, 0), 1]])
-    E = [(f'AC_{k}_{j}', spot(-6 - 5 * (j // 3), (-3.5, 0., 3.5)[j % 3], .3)) for k in ('START', 'PIT') for j in range(24)] + [('AC_HOTLAP_START_0', spot(-60, 0., .3))]; E = [e for e in E if '_PIT_' not in e[0]] + (boxes(W) if drift else [(f'AC_PIT_{j}', spot(i, edge[i] - 1.3, .3)) for j, i in enumerate(PARK)])
+    def spot(i, o, up, turn=0.): i = i % n; c_, s_ = np.cos(np.radians(turn)), np.sin(np.radians(turn)); d_ = t[i] * c_ + N[i] * s_; f = np.r_[d_, (z[(i + 2) % n] - z[i - 2]) / 8]; f = np.array([f[0], f[2], -f[1]]); f /= np.linalg.norm(f); l = np.array([-d_[1], 0, -d_[0]]); u = np.cross(f, l); q = p[i] + N[i] * o; return np.array([[*l, 0], [*u, 0], [*f, 0], [*ax(np.array([[*q, z[i] + x[i] * o]]))[0] + (0, up, 0), 1]])
+    E = [(f'AC_{k}_{j}', spot(-6 - 5 * (j // 3), (-3.5, 0., 3.5)[j % 3], .3) if drift else spot(-6 - 4 * j, (1.9, -1.9)[j % 2], .3)) for k in ('START', 'PIT') for j in range(24)] + [('AC_HOTLAP_START_0', spot(-60, 0., .3))]; E = [e for e in E if '_PIT_' not in e[0]] + (boxes(W) if drift else [(f'AC_PIT_{j}', spot(i, edge[i] - 1.4, .3, -22.)) for j, i in enumerate(PARK)])
     for k in range(3): i = n * k // 3; E += [(f'AC_TIME_{k}_L', spot(i, L[i] + 1, 1.)), (f'AC_TIME_{k}_R', spot(i, -R[i] - 1, 1.))]
     # map: every road, not only the tour
     own = [ax(np.vstack([np.c_[p, z], np.c_[p, z][:1]]))[:, [0, 2]]]; allp = np.vstack(own if drift else [ax(np.c_[r['c'], r['h']])[:, [0, 2]] for r in W.R]); lo, hi = allp.min(0), allp.max(0); sc = max(hi - lo) / 1400; im = np.zeros((int((hi - lo)[1] / sc) + 40, int((hi - lo)[0] / sc) + 40, 4), 'u1')

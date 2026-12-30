@@ -264,9 +264,15 @@ def holes():
     print('   points in short dips filled:', pits); print('   holes closed on roads:', len(places), [p for p in sorted(places, key=lambda p: -p[2])[:12]]); lap(f'{tot:.0f} square metres of road laid over holes')
 
 
-def solid():
+def mend(lines):
+    """Barriers across the gaps and up to the steps that line.mend found beside the computer drivers' line."""
+    for q, kind, sd, s in lines: rail('barrier', q, (False, False))
+    lap(f'{sum(k == "gap" for _, k, _, _ in lines)} gaps in walls closed, {sum(k == "step" for _, k, _, _ in lines)} steps made slanting, beside the drivers\' line')
+
+
+def solid(poles=True):
     """Points all over the walls that a car can hit. The slopes of the land count from 60 cm up only (they are given 40 cm lower): at a bridge's end they run on just under the road."""
-    import re; from hits import solid_points; F = lambda pat: solid_points(np.concatenate([V[I][:, :3].reshape(-1, 3, 3) for n, V, I, *_ in a.MESH if re.match(pat, n)]).astype(float)[:, :, [0, 2, 1]] * (1, -1, 1)); return np.vstack([F(r'\d+WALL_(?!bank)'), F(r'\d+WALL_bank') - (0, 0, .4)])
+    import re; from hits import solid_points; F = lambda pat: solid_points(np.concatenate([V[I][:, :3].reshape(-1, 3, 3) for n, V, I, *_ in a.MESH if re.match(pat, n)]).astype(float)[:, :, [0, 2, 1]] * (1, -1, 1)); return np.vstack([F(r'\d+WALL_(?!bank)' if poles else r'\d+WALL_(?!bank|pole|box)'), F(r'\d+WALL_bank') - (0, 0, .4)])
 
 
 def guard():
