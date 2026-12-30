@@ -7,8 +7,10 @@ Auckland's Central Motorway Junction as a free roam track: 46 km of motorway, ra
 | Everything after that | `bash go.sh` (or from a later step: `bash go.sh layers`, `bash go.sh build`) | `out/ac/spaghetti_nz`, checked |
 | Look from the driver's seat, no game | `python src/look.py out.jpg road,station ...` | `out/` |
 | Look at the lanes over the photo | `python src/see.py x y half out.jpg lanes` | `out/` |
-| EVO version, 15 minutes | `bash convert.sh` | `C:/Data/spaghetti-nz/built` |
+| EVO version, 7 to 15 minutes | `ACECONV_THREADS=8 bash convert.sh`, or with `BUILT=<folder>` in front | `C:/Data/spaghetti-nz/built`, or that folder |
 | The look in EVO, tuned after a conversion | `python src/evo_look.py` (1 minute) | materials, trees, tunnel lamps, haze, sun |
+
+Two layouts: **freeroam**, everything open, the driving line a grand tour of 17.5 km; **grafton**, a drift loop of 1.04 km (Stanley Street, hairpin, Grafton Road, Port ramp). The paving at the hairpin and inside the corner into the Port ramp is wider than the roads in the map (`PADS` in `src/layers.py`).
 
 How it works: `net.py` picks the roads off OpenStreetMap; `roads.py` finds the right level for each at every 2 m from the laser points; `lanes.py` slides them onto the painted lines of the photo; `layers.py` makes one ground and 44 decks; `rims.py` draws the exact edge of the seal, with the height of the road on one side and of the land on the other; `build.py` turns that into meshes; `routes.py` adds starts, the computer drivers' line and the map.
 
