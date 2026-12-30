@@ -3,6 +3,7 @@ room(): how far it is to the first solid thing on each side. ease(): a smooth li
 import numpy as np
 from scipy.sparse import diags, identity, vstack, block_diag, csr_matrix
 from scipy.sparse.linalg import spsolve
+from scipy.ndimage import grey_closing
 from scipy.spatial import cKDTree
 GAP, HOLD, SLOPE, OPEN, KEEP, STIFF, SOFT = .5, 70., .035, .12, 2.4, 2e-5, 60.    # metres: free beside a wall; full narrowness this far before it; closing in per metre before that; opening per metre after; line to edge; how hard it is held to that (less: rounder); how far ahead the line swings
 
@@ -36,6 +37,7 @@ def early(L, ds):
 
 def ease(p, z, x, half, S):
     """New line and its left and right limits."""
-    ds = np.hypot(*(p - np.roll(p, 1, 0)).T).mean(); L, R = room(p, z, x, S); L, R = np.minimum(half, L - GAP), np.minimum(half, R - GAP); bad = L + R < 2.4; print(f'   driving line: a wall takes room from the seal on {((L < half - .1) | (R < half - .1)).sum() * ds:.0f} m; narrowest {(L + R).min():.1f} m; under 2.4 m at', p[bad][::10].round().tolist())
+    ds = np.hypot(*(p - np.roll(p, 1, 0)).T).mean(); half = grey_closing(half, int(60 / ds), mode='wrap')         # a dip shorter than 60 m is the width of a road that crosses here
+    L, R = room(p, z, x, S); L, R = np.minimum(half, L - GAP), np.minimum(half, R - GAP); bad = L + R < 2.4; print(f'   driving line: a wall takes room from the seal on {((L < half - .1) | (R < half - .1)).sum() * ds:.0f} m; narrowest {(L + R).min():.1f} m; under 2.4 m at', p[bad][::10].round().tolist())
     o = bend(p, -R, L); _, N = frame(p); q = p + N * o[:, None]; L, R = early(L - o, ds), early(R + o, ds); o = bend(q, -R, L); _, N = frame(q); q = q + N * o[:, None]; L, R = L - o, R + o; a, b = room(q, z, x, S)                    # once more from the finished line: a corner of a wall can lie between two directions
     return q, np.minimum(L, early(a - GAP, ds)), np.minimum(R, early(b - GAP, ds))
