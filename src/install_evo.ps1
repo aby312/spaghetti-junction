@@ -9,6 +9,6 @@ $p = Start-Process "$a\ACECM.exe" -WorkingDirectory $a -PassThru -WindowStyle Hi
 foreach ($i in 1..40) { Start-Sleep 1; try { $null = Invoke-RestMethod "$u/api/version" -TimeoutSec 2; break } catch {} }
 $ops = @(if (Test-Path "$env:USERPROFILE\Saved Games\ACE\mods\content\tracks\$Id") { 'track_uninstall' }) + 'track_install'
 foreach ($op in $ops) { $b = @{ id = $Id }; if ($op -eq 'track_install') { $b.dir = "$From\$Id" }
-    try { $o = Invoke-RestMethod "$u/api/convert/$op" -Method Post -ContentType 'application/json' -Body ($b | ConvertTo-Json) -TimeoutSec 300; "$Id $op ok=$($o.ok)"; if (-not $o.ok) { $bad = 1; break } } catch { "$Id $op FAILED: $_ $($_.ErrorDetails.Message)"; $bad = 1; break } }
+    try { $o = Invoke-RestMethod "$u/api/convert/$op" -Method Post -ContentType 'application/json' -Body ($b | ConvertTo-Json) -TimeoutSec 1800; "$Id $op ok=$($o.ok)"; if (-not $o.ok) { $bad = 1; break } } catch { "$Id $op FAILED: $_ $($_.ErrorDetails.Message)"; $bad = 1; break } }
 Stop-Process -Id $p.Id -Force -Confirm:$false; Start-Sleep 1
 & $py $chk after $From $Id; if ($LASTEXITCODE) { $bad = 1 }; exit $bad
