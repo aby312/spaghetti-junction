@@ -65,11 +65,12 @@ def materials():
                 v['Base_MicroShadows'] = F(.225)
             n['ground'] += 1
         elif own in WALLS and d['materialType'] == 'DefaultMaterial':
-            pic = r['txDiffuse']['texture']; q = want.get(k) or want.get(own) or .2; g_ = min(q / now[k], 1.) if now.get(k) else 1.; d = decode('MaterialData', (KEEP / f'materials/{pattern}.material').read_bytes()); v, r = d['variables'], d['resources']; top = layer(v, r, CONCRETE, ao=False); r['Base_BaseColorMap'] = r['txDiffuse'] = {'texture': pic}; t = WARM if south and own != 'cream' else COOL; v['Base_Basecolor'] = V4(np.minimum(g_ * t, 1.6))         # the tunnel has lamps of its own; v['Detail_BaseColorMultiplier'] = F(2. * top); v['Base_Roughness'], v['Base_Reflectance'] = F(.9), F(.3); n['wall'] += 1
+            pic = r['txDiffuse']['texture']; q = want.get(k) or want.get(own) or .2; g_ = min(q / now[k], 1.) if now.get(k) else 1.; d = decode('MaterialData', (KEEP / f'materials/{pattern}.material').read_bytes()); v, r = d['variables'], d['resources']; top = layer(v, r, CONCRETE, ao=False); r['Base_BaseColorMap'] = r['txDiffuse'] = {'texture': pic}; t = WARM if south and own != 'cream' else COOL; v['Base_Basecolor'] = V4(np.minimum(g_ * t, 1.6)); v['Detail_BaseColorMultiplier'] = F(2. * top); v['Base_Roughness'], v['Base_Reflectance'] = F(.9), F(.3); n['wall'] += 1
         elif d['materialType'] == 'DefaultMaterial':
             hit = next((s for s in SHEEN if own.startswith(s[0])), (0, .9, .25)); v['Roughness'], v['Reflectance'] = F(hit[1]), F(hit[2]); q = want.get(k) or want.get(own); g_ = min(q / now[k], 1.) if q and now.get(k) else 1.; t = WARM if south else COOL; v['Basecolor'] = V4(np.minimum(g_ * t, 1.4)); v['Modulation_BaseColor'] = F(1); n['plain'] += 1
             if own.startswith('lightstrip'): v['EmissiveColor'] = V4(LAMP['color']); v['EmissiveIntensity'] = F(GLOW); v['HasEmissiveMap'] = v['Modulation_Emissive'] = F(1); r['EmissiveMap'] = dict(r['txDiffuse'])
         (R / 'materials' / f'{k}.material').write_bytes(encode('MaterialData', d))
+    assert n['wall'] >= 8 and n['ground'] > 2000, n            # a slip once left the walls out without a word
     print('  materials set:', n); return fac['grass']
 
 
