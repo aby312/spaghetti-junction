@@ -6,6 +6,9 @@ Auckland's Central Motorway Junction at true scale, a free roam track for Assett
 - True metres, NZTM2000 with the origin at E 1756800, N 5919400; heights NZVD2016. Blender-style axes: x east, y north, z up.
 - Writer, materials and the file reader are borrowed from `C:/Projects/scenic-drive-nz/src` (read only from here).
 - **Run `src/check.py` after every build.** It drives every lane of all 46 km on paper: holes, steps, walls in the lanes, headroom.
+- Look before you convert: `src/look.py` draws any place in seconds, a conversion takes 15 minutes. Walls, barriers and the ground's edge all come from the lines of `src/rims.py`; change them there, not piece by piece.
+- Two roads can lie side by side or over one another at different heights. A height read off the 1 m ground within 2 m of an edge may be the other road's.
+- `evo_look.py` works on a copy of what the converter made (`C:/Data/spaghetti-nz/look_before`), so it can be run again and again.
 - Never write inside a Steam game folder without the owner's yes.
 - Google Earth and Street View are not a source (`docs/films.md`). Films are for looking only.
 - Run at low priority (`nice -n 15`), nothing on the graphics card while a game is open.
