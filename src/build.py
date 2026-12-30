@@ -174,14 +174,14 @@ def walls():
             f0 = np.cross(B.reshape(-1, 3)[F[:, 1]] - B.reshape(-1, 3)[F[:, 0]], B.reshape(-1, 3)[F[:, 2]] - B.reshape(-1, 3)[F[:, 0]]); want_ = o['n'][j][np.minimum(F.min(1) // 2, len(j) - 1)] * (1 if inward else -1)
             if (f0[:, :2] * want_).sum() < 0: F = F[:, ::-1]
             put('retaining', B.reshape(-1, 3), F, np.stack([np.repeat(s[k][:, None] / (9.6 if far_ else 7.), 2, 1), -np.stack([lo - hi, hi - hi], 1) / (hi - lo).max() if far_ else -np.stack([lo, hi], 1) / 7.], -1).reshape(-1, 2), FOLD if far_ else PANEL, 'wall'); q = np.c_[p, hi]
-            if inward: sweep('coping', q, [(-.22, -.3), (-.22, .16), (.22, .16), (.22, -.3)], CONC, 'wall')
+            if inward: sweep('coping', q, [(.22, -.3), (.22, .16), (-.22, .16), (-.22, -.3)], CONC, 'wall')
             tot += s[k[-1]] - s[k[0]]
     lap(f'{tot / 1e3:.1f} km of retaining wall')
 
 
 def rail(name, q, ends=(True, True)):
     """A concrete barrier along points (x, y, z); a free end runs down to the ground over 6 m and is closed."""
-    s = np.r_[0, np.cumsum(np.hypot(*np.diff(q[:, :2], axis=0).T))]; f = np.ones(len(q)); f = np.minimum(f, .22 + .78 * np.clip(s / 6, 0, 1)) if ends[0] else f; f = np.minimum(f, .22 + .78 * np.clip((s[-1] - s) / 6, 0, 1)) if ends[1] else f; sweep(name, q, BARRIER[::-1], CONC, 'wall', tall=f)
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(q[:, :2], axis=0).T))]; f = np.ones(len(q)); f = np.minimum(f, .22 + .78 * np.clip(s / 6, 0, 1)) if ends[0] else f; f = np.minimum(f, .22 + .78 * np.clip((s[-1] - s) / 6, 0, 1)) if ends[1] else f; sweep(name, q, BARRIER, CONC, 'wall', tall=f)
     t = np.gradient(q[:, :2], axis=0); t /= np.maximum(np.hypot(*t.T), 1e-9)[:, None]; n = np.c_[-t[:, 1], t[:, 0]]; pr = np.array(BARRIER)
     for e, k, d in ((ends[0], 0, -1), (ends[1], -1, 1)):
         if not e: continue
@@ -193,7 +193,7 @@ def outline(d):
     s = 4; m = cv2.resize(d['m'].astype('f4'), None, fx=s, fy=s, interpolation=cv2.INTER_LINEAR); m = (cv2.GaussianBlur(m, (0, 0), 3.2) > .5).astype('u1'); m = cv2.dilate(np.pad(m, 3), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))); c, h = cv2.findContours(m, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE); out = []
     for q, k in zip(c, h[0]):
         if len(q) < 60 or (k[3] >= 0 and cv2.contourArea(q) < 40 * s * s): continue
-        p = (q[:, 0].astype(float) - 3 + .5) / s - .5 + d['o']; p = G1(p, 5., axis=0, mode='wrap'); L = np.r_[0, np.cumsum(np.hypot(*np.diff(np.vstack([p, p[:1]]), axis=0).T))]; n = max(int(L[-1] / 1.5), 6); w = np.linspace(0, L[-1], n, endpoint=False); p = np.vstack([p, p[:1]]); p = np.c_[np.interp(w, L, p[:, 0]), np.interp(w, L, p[:, 1])]; area = .5 * (p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]).sum(); hole = k[3] >= 0; out.append((p if (area > 0) != hole else p[::-1], hole))
+        p = (q[:, 0].astype(float) - 3 + .5) / s - .5 + d['o']; p = G1(p, 5. if len(q) < 400 else 13., axis=0, mode='wrap'); L = np.r_[0, np.cumsum(np.hypot(*np.diff(np.vstack([p, p[:1]]), axis=0).T))]; n = max(int(L[-1] / 1.5), 6); w = np.linspace(0, L[-1], n, endpoint=False); p = np.vstack([p, p[:1]]); p = np.c_[np.interp(w, L, p[:, 0]), np.interp(w, L, p[:, 1])]; area = .5 * (p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]).sum(); hole = k[3] >= 0; out.append((p if (area > 0) != hole else p[::-1], hole))
     return out
 
 
@@ -229,14 +229,14 @@ def decks():
         thick = thin(p); air = z - ground(p) > .3; under = T[air[T].any(1)]                        # underside
         if len(under): i, inv = np.unique(under, return_inverse=True); W_ = V[i] - np.c_[0 * z[i], 0 * z[i], thick[i]]; f = inv.reshape(-1, 3); q = ax(W_); m = np.cross(q[f[:, 1]] - q[f[:, 0]], q[f[:, 2]] - q[f[:, 0]])[:, 1] > 0; f[m] = f[m][:, ::-1]; a.solid('under', q, W_[:, :2] / 6, [(CONC2, f)], None)
         for p, hole in E:                                                          # parapets, not where the deck meets the ground
-            z0 = deck(d, p); z = G1(z0, 3., mode='wrap'); fall = z - ground(p); th = thin(p); t = np.roll(p, -1, 0) - np.roll(p, 1, 0); t /= np.hypot(*t.T)[:, None]; nl = np.c_[-t[:, 1], t[:, 0]]; free = ~within(p - nl * 1.6, z, 0., flat=.7); side_ = rims.close((fall > .5) & free, 4, 4); dn_, jn = TREE.query(p, 10); hit = (np.abs(SH[jn] - z[:, None]) < 1.) & (np.abs(((p[:, None] - SC[jn]) * SN[jn]).sum(2)) < SW[jn] / 2 + 2.5); big_ = (hit & SKIND[jn]).any(1); ok = rims.close(((fall > .75) | (big_ & (fall > -.6))) & free & ~np.any([within(p, zz_, 0., lanes=True, flat=1.3) for zz_ in (z, z0, z0 - 1.6)], 0), 4, 5) & ~np.any([within(p + nl * .42, zz_, .1, lanes=True, flat=1.) for zz_ in (z, z0, z0 - 1.)], 0) & ~(~big_ & (np.abs(ground(p - nl * 3.) - z) < 1.))        # no railing across the end of a bridge
+            z0 = deck(d, p); z = G1(z0, 3. if len(p) < 60 else 5., mode='wrap'); fall = z - ground(p); th = thin(p); t = np.roll(p, -1, 0) - np.roll(p, 1, 0); t /= np.hypot(*t.T)[:, None]; nl = np.c_[-t[:, 1], t[:, 0]]; free = ~within(p - nl * 1.6, z, 0., flat=.7); side_ = rims.close((fall > .5) & free, 4, 4); dn_, jn = TREE.query(p, 10); hit = (np.abs(SH[jn] - z[:, None]) < 1.) & (np.abs(((p[:, None] - SC[jn]) * SN[jn]).sum(2)) < SW[jn] / 2 + 2.5); big_ = (hit & SKIND[jn]).any(1); ok = rims.close(((fall > .75) | (big_ & (fall > -.6))) & free & ~np.any([within(p, zz_, 0., lanes=True, flat=1.3) for zz_ in (z, z0, z0 - 1.6)], 0), 4, 5) & ~np.any([within(p + nl * .42, zz_, .1, lanes=True, flat=1.) for zz_ in (z, z0, z0 - 1.)], 0) & ~(~big_ & (np.abs(ground(p - nl * 3.) - z) < 1.))        # no railing across the end of a bridge
             for v, what in ((side_, 0), (ok, 1)):
                 r_ = 0 if v.all() or not v.any() else int(np.flatnonzero(~v)[0]); i_ = np.roll(np.arange(len(p)), -r_); i_ = np.r_[i_, i_[0]]
                 for q in runs(v[i_]):
                     q = i_[q]; L = np.c_[p[q], z[q]]
                     if what:
-                        if not big_[q].mean() > .5: sweep('parapet', L, [(0., -.3), (0., 1.05)] + RAIL[1:] + [(.42, -.25)], CONC, 'wall'); continue
-                        sweep('parapet', L, [(0., -.3), (0., .72), (.26, .72), (.31, .3), (.40, 0.), (.40, -.25)], CONC, 'wall'); sweep('steelrail', L, [(.05, .92), (.05, 1.08), (.19, 1.08), (.19, .92), (.05, .92)], STEEL, 'wall')
+                        if not big_[q].mean() > .5: sweep('parapet', L, ([(0., -.3), (0., 1.05)] + RAIL[1:] + [(.42, -.25)])[::-1], CONC, 'wall'); continue
+                        sweep('parapet', L, [(.40, -.25), (.40, 0.), (.31, .3), (.26, .72), (0., .72), (0., -.3)], CONC, 'wall'); sweep('steelrail', L, [(.05, .92), (.19, .92), (.19, 1.08), (.05, 1.08), (.05, .92)], STEEL, 'wall')
                         for e in range(1, len(q) - 1, 2): box(np.r_[L[e, :2] + nl[q[e]] * .12, L[e, 2] + .68], np.r_[L[e, :2] + nl[q[e]] * .12, L[e, 2] + .95], .09, STEEL)
                         continue
                     B = np.stack([np.c_[p[q] + nl[q] * .05, z[q] + .02], np.c_[p[q] + nl[q] * .05, z[q] - th[q] - .02]], 1); F = rows(B); put('fascia', B.reshape(-1, 3), np.vstack([F, F[:, ::-1]]), np.stack([np.repeat(np.arange(len(q))[:, None] * .4, 2, 1), np.repeat([[0, .35]], len(q), 0)], -1).reshape(-1, 2), CONC2)
@@ -269,7 +269,7 @@ def covered():
         for q in runs(r['lev'] == -1, 3):
             q = np.arange(max(q[0] - 5, 0), min(q[-1] + 6, len(r['c']))); c, h, x, n = r['c'][q], r['h'][q], r['x'][q], r['n'][q]; w = r['w'][q] / 2 + .62; o = np.linspace(-1, 1, 7); A = np.stack([np.c_[c + n * (w * s)[:, None], h + x * w * s] for s in o], 1); lev = r['lev'][q]; A[lev != -1, :, 2] -= .03; s = q * STEP; U = np.stack([np.repeat(o[None] * .5 + .5, len(q), 0) * 2, np.repeat(s[:, None] / 8, 7, 1)], -1); a.tex('tunnel_road', paint_plain()); put('floor', A.reshape(-1, 3), rows(A), U.reshape(-1, 2), soil('tunnel_road', 'tunnel_road', 'road'), 'road', up=True)
             for sl in (slice(0, 9), slice(-9, None)):       # wider ground at each mouth, under everything
-                wide = [w[sl] + 3.5 * ~np.any([within(c[sl] + n[sl] * (s_ * (w[sl] + e_))[:, None], h[sl] - .5, .4, skip=np.full(len(c[sl]), r_), flat=1.6) for e_ in (.5, 2., 3.5)], 0) for s_ in (1, -1)]; B = np.stack([np.c_[c[sl] + n[sl] * wide[0][:, None], h[sl] - .12], np.c_[c[sl] - n[sl] * wide[1][:, None], h[sl] - .12]], 1); put('apron', B.reshape(-1, 3), rows(B), B.reshape(-1, 3)[:, :2] / 5, CONC2, up=True)
+                wide = [w[sl] + 3.5 * ~np.any([within(c[sl] + n[sl] * (s_ * (w[sl] + e_))[:, None], h[sl] - .5, .4, skip=np.full(len(c[sl]), r_), flat=1.6) for e_ in (.5, 2., 3.5)], 0) for s_ in (1, -1)]; B = np.stack([np.c_[c[sl] + n[sl] * wide[0][:, None], h[sl] - .12], np.c_[c[sl] - n[sl] * wide[1][:, None], h[sl] - .12]], 1); put('apron', B.reshape(-1, 3), rows(B), B.reshape(-1, 3)[:, :2] / 5, DARK, up=True)
             top_ = np.minimum(5.7, np.maximum(ground(c) - h - .4, 5.1)); inn = q[lev == -1]
             for sd in (1, -1):
                 e = c + n * (sd * w)[:, None]; z = h + x * sd * w; ok = (lev == -1) & ~within(e, z, -.3, skip=np.full(len(e), r_), flat=1.2) & ~within(e, z, .15, skip=np.full(len(e), r_), lanes=True, flat=1.2)
@@ -278,6 +278,15 @@ def covered():
             B = np.stack([np.c_[c + n * w[:, None], h + x * w + top_], np.c_[c - n * w[:, None], h - x * w + top_]], 1)[lev == -1]; f = rows(B); q3 = ax(B.reshape(-1, 3)); m = np.cross(q3[f[:, 1]] - q3[f[:, 0]], q3[f[:, 2]] - q3[f[:, 0]])[:, 1] > 0; f[m] = f[m][:, ::-1]; put('roof', B.reshape(-1, 3), f, B.reshape(-1, 3)[:, :2] / 5, DARK)
             for k in np.flatnonzero(lev == -1)[1:-1:3]:           # bright panels in the roof, every 6 m over every lane
                 for v in (-.45, .45): LAMPS.append([*(c[k] + n[k] * w[k] * v), h[k] + x[k] * w[k] * v + top_[k] - .5]); e = c[k] + n[k] * w[k] * v; z_ = h[k] + x[k] * w[k] * v + top_[k] - .12; t_ = r['t'][q[k]]; B = np.array([[*(e + t_ * a1 + n[k] * a2), z_] for a1, a2 in ((-1.1, -.22), (1.1, -.22), (1.1, .22), (-1.1, .22))]); put('lightpanel', B, [[0, 2, 1], [0, 3, 2]], np.zeros((4, 2)), LIGHT, shadow=False)
+            for a_, dr in ((0, -1), (-1, 1)):               # a short upright wall each side in front of a mouth, over the broken bank beside it
+                k = np.flatnonzero(lev == -1)[a_]; j = int(q[k]); st = [e for e in j + dr * np.arange(0, 8) if 0 <= e < len(r['c'])]
+                if len(st) < 3: continue
+                for sd in (1, -1):
+                    j0 = st[0]; C0 = r['c'][j0] + r['n'][j0] * sd * (r['w'][j0] / 2 + .5); fwd = r['t'][j0] * dr; RP = np.vstack([o['p'][o['wall']] for o in RIMS]); RN = np.vstack([o['n'][o['wall']] for o in RIMS]); RZ = np.concatenate([o['zo'][o['wall']] for o in RIMS]); R0 = np.concatenate([o['zr'][o['wall']] for o in RIMS]); e = RP - r['c'][j0]; a1, v1 = e @ fwd, sd * (e @ r['n'][j0]); go = np.flatnonzero((a1 > 2.5) & (a1 < 9) & (v1 > 1.) & (v1 < r['w'][j0] / 2 - .4) & (np.abs(R0 - r['h'][j0]) < 1.5) & (RN @ (r['n'][j0] * -sd) > .5))
+                    if len(go):                            # the wall outside stands further in, because another road lies over the edge: a slanting wall joins the two
+                        g1 = go[a1[go].argmin()]; e = np.array([C0 - fwd * .5, RP[g1] + RN[g1] * .75, RP[g1] + RN[g1] * .45 + fwd * 1.6]); z = np.full(3, r['h'][j0]); hi_ = np.array([z[0] + top_[k] + .3, max(RZ[g1], z[0] + top_[k]) + .2, RZ[g1] + .2]); B = np.stack([np.c_[e, z - .4], np.c_[e, hi_]], 1); f = rows(B); u_ = np.r_[0, np.cumsum(np.hypot(*np.diff(e, axis=0).T))] / 7.; put('wing', B.reshape(-1, 3), np.vstack([f, f[:, ::-1]]), np.stack([np.repeat(u_[:, None], 2, 1), -B[..., 2] / 7.], -1).reshape(-1, 2), PANEL, 'wall'); continue
+                    st_ = np.array(st); W_ = r['w'][st_] / 2 + .5; e = r['c'][st_] + r['n'][st_] * (sd * W_)[:, None]; z = r['h'][st_] + r['x'][st_] * sd * W_; out_ = np.max([ground(e + r['n'][st_] * sd * v) for v in (1., 2., 3.)], 0); hi_ = np.minimum(out_ + .15, z + top_[k] + .6); ok = (out_ > z + 1.) & ~within(e, z, .0, skip=np.full(len(e), r_), flat=1.2); hi_ = G1(hi_, 1., mode='nearest')
+                    for m in runs(ok, 2): B = np.stack([np.c_[e[m], z[m] - .3], np.c_[e[m], hi_[m]]], 1); f = rows(B); u_ = np.repeat(m[:, None] * STEP / 7., 2, 1); put('wing', B.reshape(-1, 3), np.vstack([f, f[:, ::-1]]), np.stack([u_, -B[..., 2] / 7.], -1).reshape(-1, 2), PANEL, 'wall')
             for a_, dr in ((0, 1), (-1, -1)):               # the face over each mouth, and a slab behind it up to where the land closes over
                 g_ = np.flatnonzero(lev == -1); k = g_[a_]; far = np.clip(k + dr * np.arange(1, 9), 0, len(q) - 1); lo_ = h[k] + top_[k] - .1; ov = np.concatenate([ground(c[far] + n[far] * (w[far] * v)[:, None]) for v in (-1, -.5, 0, .5, 1)]); ov = ov[ov > lo_ + .3]; hi_ = max(float(np.percentile(ov, 4)) - .06, lo_ + .35) if len(ov) else lo_ + 1.; W2 = w[k] + .5
                 if hi_ - lo_ > 9: hi_ = lo_ + 9

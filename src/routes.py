@@ -54,10 +54,10 @@ def pitlane(W, D):
 
 
 def boxes(W):
-    """24 places in two rows, noses to the lane on their side."""
+    """24 places in four rows of six, each facing the way the lane beside it runs: the converter refuses cars that stand across it."""
     out = []
     for j in range(24):
-        u, v, up = (5.5 + 2.55 * (j % 12), -1.7, 1.) if j < 12 else (5.5 + 2.55 * (j % 12), -7.4, -1.); q = np.array([W.LOT(u, v)]); f = np.array([-.7071, .7071]) * up; l = np.array([-f[1], f[0]]); h = lambda e: float(W.ground(np.atleast_2d(e))[0]); g3 = lambda e: np.array([e[0], (h(q[0] + e * 1.5) - h(q[0] - e * 1.5)) / 3, -e[1]]); F = g3(f); F /= np.linalg.norm(F); L = g3(l); L -= F * (F @ L); L /= np.linalg.norm(L); out.append((f'AC_PIT_{j}', np.array([[*L, 0], [*np.cross(F, L), 0], [*F, 0], [*W.ax(np.c_[q, [h(q[0])]])[0] + (0, .3, 0), 1]])))
+        v, up = ((.3, -1.), (-2.4, -1.), (-6.6, 1.), (-9.3, 1.))[j // 6]; u = 3.5 + 6. * (j % 6); q = np.array([W.LOT(u, v)]); f = np.array([.7071, .7071]) * up; l = np.array([-f[1], f[0]]); h = lambda e: float(W.ground(np.atleast_2d(e))[0]); g3 = lambda e: np.array([e[0], (h(q[0] + e * 1.5) - h(q[0] - e * 1.5)) / 3, -e[1]]); F = g3(f); F /= np.linalg.norm(F); L = g3(l); L -= F * (F @ L); L /= np.linalg.norm(L); out.append((f'AC_PIT_{j}', np.array([[*L, 0], [*np.cross(F, L), 0], [*F, 0], [*W.ax(np.c_[q, [h(q[0])]])[0] + (0, .3, 0), 1]])))
     return out
 
 
