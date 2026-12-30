@@ -9,11 +9,18 @@ CACHE = DATA / 'pictures'; CACHE.mkdir(exist_ok=True)
 
 
 def stamp():
-    import points
-    src = (pathlib.Path(__file__).parent / 'world.py').read_text(encoding='utf8'); src = src[src.index('def noise'):]; return hashlib.blake2b((src + ''.join(str(f.stat().st_size) + str(f.stat().st_mtime_ns) for f in (DATA / 'roads2.pkl', DATA / 'decks.pkl'))).encode(), digest_size=8).hexdigest()
+    src = (pathlib.Path(__file__).parent / 'world.py').read_text(encoding='utf8'); src = src[src.index('def noise'):]; return hashlib.blake2b((src + repr(__import__('layers').PADS)).encode(), digest_size=8).hexdigest()
 
 
-def where(job, s): return CACHE / f'{s}_{hashlib.blake2b(repr(job).encode(), digest_size=10).hexdigest()}.png'
+def where(job, s):
+    """The file of a picture: named by the painter and by the roads and decks within 20 m of the place, so that a change repaints only what it touches."""
+    import world as W
+    if not hasattr(where, 'S'): where.S = np.c_[W.SC, W.SH, W.SX, W.SW, W.SLW, W.SL, W.SLAN, W.SKIND, W.ST, W.SR, W.SI].astype('f4')
+    x0, y1, w, h = job[:4]; k = (W.SC[:, 0] > x0 - 20) & (W.SC[:, 0] < x0 + w + 20) & (W.SC[:, 1] > y1 - h - 20) & (W.SC[:, 1] < y1 + 20); q = hashlib.blake2b(repr((s, job[:5], job[6])).encode() + where.S[k].tobytes(), digest_size=12)
+    for n, d in enumerate(W.D):
+        a, b = x0 - 20 - d['o'][0], y1 - h - 20 - d['o'][1]; i0, j0 = max(int(a), 0), max(int(b), 0); i1, j1 = int(a + w + 40), int(b + h + 40)
+        if i1 > 0 and j1 > 0: c = d['m'][j0:j1, i0:i1]; (c.any() or n == job[5]) and q.update(np.packbits(c).tobytes() + repr((c.shape, n == job[5], i0 + d['o'][0], j0 + d['o'][1])).encode() + (d['h'][j0:j1, i0:i1].tobytes() if n == job[5] else b''))
+    t = W.TURNLAND[max(int(y1 - h - W.Y0), 0):int(y1 - W.Y0) + 1, max(int(x0 - W.X0), 0):int(x0 + w - W.X0) + 1]; q.update(t.tobytes() if t.any() else b''); return CACHE / f'{q.hexdigest()}.png'
 
 
 def key(im): return hashlib.blake2b(np.ascontiguousarray(im).tobytes() + repr((im.shape, None)).encode(), digest_size=12).hexdigest()
@@ -44,6 +51,6 @@ if __name__ == '__main__':
     if todo:
         with ProcessPoolExecutor(6) as ex: list(ex.map(one, todo, chunksize=4))
     print(f'{len(J)} pictures, {len(todo)} painted now in {time.time() - t:.0f} s')
-    old = [f for f in CACHE.glob('*.png') if not f.name.startswith(s)]                                            # made for roads that have moved since
+    now = {q for _, q in [(j, where(j, s)) for j in J]}; old = [f for f in CACHE.glob('*.png') if f not in now]                                            # made for roads that have moved since
     for f in old: f.unlink()
     print(f'   {len(old)} pictures of older versions removed')

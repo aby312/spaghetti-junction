@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image
 HERE = pathlib.Path(__file__).parents[1]; sys.path.insert(0, 'C:/Projects/scenic-drive-nz/src'); from kspkg import decode, encode, message
 import check_ac
-ID = 'spaghetti_nz'; R, KEEP = pathlib.Path('C:/Data/spaghetti-nz/built') / ID, pathlib.Path('C:/Data/spaghetti-nz/look_before'); K = HERE / f'out/ac/{ID}/{ID}.kn5'; CONV = 'D:/Data/scenic-drive-nz/acecm/root/data/bundle/tools/aceconv.exe'
+ID = 'spaghetti_nz'; B_ = os.environ.get('BUILT', 'C:/Data/spaghetti-nz/built'); R, KEEP = pathlib.Path(B_) / ID, pathlib.Path(B_ + '_look_before'); K = HERE / f'out/ac/{ID}/{ID}.kn5'; CONV = 'D:/Data/scenic-drive-nz/acecm/root/data/bundle/tools/aceconv.exe'
 F = lambda v: {'asFloat': float(v)}; V4 = lambda c: {'asVector4': dict(zip('xyzw', (*map(float, c), 1.)))}; LUM = np.array([.2126, .7152, .0722]); T_ = 'content\\tracks\\common_assets\\textures\\'; VEG = 'content\\tracks\\common_assets\\meshes\\vegetation\\'
 # picture, its mean light (red, green, blue), tiles per metre, relief, roughness (times the map), reflectance
 GRASS = (T_ + 'grass\\grass_2\\grass_2', '_general_albedo', (.1914, .1833, .1410), .125, 2., 1.1, .18)

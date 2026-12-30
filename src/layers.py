@@ -13,6 +13,9 @@ CLEAR, COVER, HEAD, LAP = 1.3, 2.2, 6.2, 4      # a deck stands this clear; a co
 t0 = time.time(); say = lambda *a: print(f'{time.time() - t0:4.0f} s', *a, flush=True)
 
 
+PADS = [((1343., 628.), 15.5), ((1059., 462.5), 8.5)]  # paved ground wider than the roads through it, for the drift loop: Stanley Street at Alten Road (the hairpin), and the inside of the corner from Grafton Road into the Port ramp (made up)
+
+
 def dem():
     g = np.full((NY, NX), np.nan, 'f4')
     for f in glob.glob(str(DATA / 'dem/*.tiff')):
@@ -64,7 +67,7 @@ def tidy(D, G, road, R):
             if e is not None: gone += 1; continue
         if own < .5:
             m = np.pad(d['m'], pad); o = d['o'] - pad; h = np.pad(d['h'], pad, 'edge'); dist, idx = distance_transform_edt(~m, return_indices=True); ys, xs = np.mgrid[0:m.shape[0], 0:m.shape[1]]; gy, gx = np.clip(ys + o[1] - Y0, 0, NY - 1), np.clip(xs + o[0] - X0, 0, NX - 1); g, r = G[gy, gx], road[gy, gx]; hx = h[idx[0], idx[1]]; near = (dist > 0) & (dist <= 10)
-            land = near & (np.abs(hx - g) < .8) & ~r; full = cv2.morphologyEx((m | land).astype('u1'), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19))) > 0; new = full & near & (g < hx + .8) & ~(r & (hx - g < 5.5)); k = cv2.connectedComponents((new | m).astype('u1'))[1]; new &= np.isin(k, np.unique(k[m])); full_h = np.full(NX * NY, np.nan); full_h[(gy * NX + gx)[new]] = hx[new]; dz = full_h[LI] - LH; hit = np.zeros(NX * NY, bool); hit[LI[(dz > -.6) & (dz < 5.5)]] = True; new &= ~hit[gy * NX + gx]; new = cv2.morphologyEx((new | m).astype('u1'), cv2.MORPH_OPEN, np.ones((5, 5), 'u1')) > 0; new &= ~m & ~hit[gy * NX + gx]; lone_land = new & land; a = np.clip(dist / 6, 0, 1); hn = np.where(new & (np.abs(hx - g) < .8), hx * (1 - a) + g * a, hx); far += int(new.sum()); d = d | dict(o=o, h=np.where(m, h, hn).astype('f4'), m=m | new, road=np.pad(d['road'], pad))
+            land = near & (np.abs(hx - g) < .8) & ~r; full = cv2.morphologyEx((m | land).astype('u1'), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19))) > 0; new = full & near & (g < hx + .8) & ~(r & (hx - g < 5.5)); k = cv2.connectedComponents((new | m).astype('u1'))[1]; new &= np.isin(k, np.unique(k[m])); full_h = np.full(NX * NY, np.nan); full_h[(gy * NX + gx)[new]] = hx[new]; dz = full_h[LI] - LH; hit = np.zeros(NX * NY, bool); hit[LI[(dz > -.6) & (dz < 5.5)]] = True; new &= ~hit[gy * NX + gx]; new = cv2.morphologyEx((new | m).astype('u1'), cv2.MORPH_OPEN, np.ones((5, 5), 'u1')) > 0; new &= ~m & ~hit[gy * NX + gx]; lone_land = new & land; eb = cv2.distanceTransform(np.pad((new | m).astype('u1'), 1), cv2.DIST_L2, 5)[1:-1, 1:-1]; a = np.maximum(np.clip(dist / 6, 0, 1), np.clip((5. - eb) / 4, 0, 1)); hn = np.where(new & (np.abs(hx - g) < .8), hx * (1 - a) + g * a, hx); far += int(new.sum()); d = d | dict(o=o, h=np.where(m, h, hn).astype('f4'), m=m | new, road=np.pad(d['road'], pad))
         keep.append(d)
     say(gone, 'false upper decks taken out;', far, 'square metres added where bridges reach the bank'); return keep
 
@@ -114,6 +117,8 @@ def main():
         q = w * np.exp(-np.abs(h - G0.ravel()[i]) / .12) + 1e-9 * w; k = q > B[i]; BH[i[k]] = h[k]; B[i[k]] = q[k]                 # and the measured ground says which of two is right
     for i, h, w in rib: k = np.abs(h - BH[i]) < .45; np.add.at(S, i[k], (h * w)[k]); np.add.at(V, i[k], w[k])
     m = V > 0; road = m.reshape(NY, NX); RH = np.where(m, S / np.maximum(V, 1e-9), 0).reshape(NY, NX); dist, idx = distance_transform_edt(~road, return_indices=True); near = dist < 6; diff = (RH - G0)[idx[0], idx[1]]; f = np.clip(1 - dist / 3, 0, 1); f = f * f * (3 - 2 * f); small = np.abs(diff) < .6; G = np.where(road, RH, np.where(near & small, G0 + diff * f, G0)).astype('f4'); say('ground: roads moved it by', round(float(np.abs((RH - G0)[road]).mean()) * 100, 1), 'cm on average')
+    for (px, py), pr in PADS:
+        yy, xx = np.mgrid[0:NY, 0:NX]; dd = np.hypot(xx + X0 - px, yy + Y0 - py); w = np.clip((pr + 2 - dd) / 5, 0, 1); G = (G * (1 - w) + gaussian_filter(np.where(road, RH, G0), 2.5) * w).astype('f4'); road |= dd < pr + 1.2
     for d in D:                                     # a deck comes in to land at the ground's own height
         y, x = np.nonzero(d['m']); a, b = y + d['o'][1] - Y0, x + d['o'][0] - X0; k = (a >= 0) & (a < NY) & (b >= 0) & (b < NX); y, x, a, b = y[k], x[k], a[k], b[k]; k = (np.abs(d['h'][y, x] - G[a, b]) < .3) & road[a, b]; d['h'][y[k], x[k]] = G[a[k], b[k]]
     D = tidy(D, G, road, R)

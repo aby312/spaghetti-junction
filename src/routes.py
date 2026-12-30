@@ -1,4 +1,5 @@
-"""Where cars start, the computer drivers' line, map and the small text files. The line is one closed grand tour of the junction; everybody else may drive anywhere."""
+"""Where cars start, the computer drivers' line, map and the small text files, for two layouts of the same roads.
+freeroam: the line is one closed grand tour of the junction; everybody else may drive anywhere. grafton: a drift loop of a kilometre, Port ramp, Stanley Street, hairpin on the crossing, Grafton Road."""
 import json, struct
 import cv2, networkx as nx, numpy as np
 from scipy.ndimage import gaussian_filter1d as G1
@@ -17,34 +18,61 @@ def tour(W):
     return best[1]
 
 
-def make(W):
-    a, g, ax, D = W.a, W.g, W.ax, W.OUTD; path = tour(W); P, Z = [], []
+LOOP = ((1022., 423.), (1192., 500.), (1335., 622.), (1331., 607.), (1197., 458.), (1089., 328.), (1064., 437.))       # places the drift loop goes by, in order
+
+
+def loop(W):
+    """The drift loop: shortest way on the roads as they are driven from the Port ramp to Grafton Road and back."""
+    M = nx.DiGraph(); near = lambda q: int(W.R[W.SR[j]]['own'][W.SI[j]]) if (j := int(W.TREE.query(q)[1])) >= 0 else None
+    for i, w in enumerate(W.N): L = float(np.hypot(*np.diff(w['p'], axis=0).T).sum()); M.add_edge(w['n'][0], w['n'][-1], way=i, len=L); w['one'] or M.add_edge(w['n'][-1], w['n'][0], way=-i - 1, len=L)
+    A, B = near(LOOP[0]), near(LOOP[5]); go = lambda u, v: (lambda n: [M[x][y]['way'] for x, y in zip(n, n[1:])])(nx.dijkstra_path(M, W.N[u]['n'][-1], W.N[v]['n'][0], weight='len')); return [A] + go(A, B) + [B] + go(B, A)
+
+
+def hairpin(p, C, r=10.):
+    """The line through the crossing: swings left, then round C to the right, instead of two square corners. p: closed line, a point each metre."""
+    from scipy.interpolate import CubicSpline
+    d = np.hypot(*(p - C).T); k = np.flatnonzero(d < 30); assert np.diff(k).max() == 1, 'the crossing is at the end of the line'; a, b = k[0], k[-1]; u = p[a + 4] - p[a]; u /= np.hypot(*u); right = np.array([u[1], -u[0]]); f = np.radians(np.arange(8, 173, 12)); arc = C + r * (-right * np.cos(f)[:, None] + u * np.sin(f)[:, None]); q = np.vstack([p[a - 12:a + 1:4], arc, p[b:b + 13:4]]); s = np.r_[0, np.cumsum(np.hypot(*np.diff(q, axis=0).T))]; q = CubicSpline(s, q)(np.arange(0, s[-1], 1.)); return np.vstack([p[:a - 12], q, p[b + 13:]])
+
+
+def corner(p, C, cut=17.):
+    """One even curve in place of a square corner of the network near C."""
+    t = np.roll(p, -3, 0) - np.roll(p, 3, 0); a_ = np.arctan2(t[:, 1], t[:, 0]); bend = np.abs(np.angle(np.exp(1j * (np.roll(a_, -4) - np.roll(a_, 4))))) * (np.hypot(*(p - C).T) < 14); i = int(bend.argmax()); c = int(cut); A, B = p[i - c], p[i + c]; u, v = p[i - c + 2] - p[i - c - 2], p[i + c + 2] - p[i + c - 2]; m = np.linalg.solve(np.c_[u, -v], B - A)[0]; K = A + u * m; s = np.linspace(0, 1, 60)[:, None]; q = A * (1 - s) ** 2 + 2 * K * s * (1 - s) + B * s ** 2; return np.vstack([p[:i - c], q[:-1], p[i + c:]])
+
+
+def make(W): return dict(freeroam=layout(W, 'freeroam', W.NAME, tour(W)), grafton=layout(W, 'grafton', W.NAME + ' - Grafton Drift', loop(W)))
+
+
+def layout(W, stem, name, path):
+    drift = stem == 'grafton'; a, g, ax, D = W.a, W.g, W.ax, W.OUTD; P, Z = [], []
     where = {}                                             # stations of every piece, in its own direction
     for r in W.R:
         for q in np.unique(r['own']): where[q] = r, np.flatnonzero(r['own'] == q)
     for w in path:
         r, k = where[w if w >= 0 else -w - 1]; k = k if w >= 0 else k[::-1]; c, h = r['c'][k], r['h'][k]; lan = W.N[r['own'][k[0]]]['lanes']; P.append(c); Z.append(h)
-    p, z = np.vstack(P), np.concatenate(Z); k = np.r_[True, np.hypot(*np.diff(p, axis=0).T) > .5]; p, z = p[k], z[k]; s = np.r_[0, np.cumsum(np.hypot(*np.diff(np.vstack([p, p[:1]]), axis=0).T))]; n = int(s[-1] / 2); q = np.linspace(0, s[-1], n, endpoint=False); f = lambda v: np.interp(q, s, np.r_[v, v[0]]); p = np.c_[f(p[:, 0]), f(p[:, 1])]; z = f(z); p = G1(p, 5., axis=0, mode='wrap')
-    t = np.roll(p, -1, 0) - np.roll(p, 1, 0); t /= np.hypot(*t.T)[:, None]; N = np.c_[-t[:, 1], t[:, 0]]; und = np.zeros(n, bool); d, j = W.TREE.query(p, 8); ok = np.abs(W.SH[j] - z[:, None]) < 1.; j = j[np.arange(n), np.where(ok.any(1), ok.argmax(1), 0)]; e = p - W.SC[j]; own = W.SH[j] + W.SG[j] * (e * W.ST[j]).sum(1) + W.SX[j] * (e * W.SN[j]).sum(1); z = np.where(W.SL[j] == -1, own, W.top(p, own)); half = W.SW[j] / 2; x = W.SX[j] * np.sign((W.ST[j] * t).sum(1))
+    p, z = np.vstack(P), np.concatenate(Z); k = np.r_[True, np.hypot(*np.diff(p, axis=0).T) > .5]; p, z = p[k], z[k]
+    if drift:                                              # begin on Stanley Street, a point each metre, round the crossing in one sweep
+        i = int(np.argmin(np.hypot(*(p - LOOP[1]).T))); p, z = np.roll(p, -i, 0), np.roll(z, -i); s = np.r_[0, np.cumsum(np.hypot(*np.diff(np.vstack([p, p[:1]]), axis=0).T))]; q = np.arange(0, s[-1], 1.); p0, z0 = np.c_[np.interp(q, s, np.r_[p[:, 0], p[0, 0]]), np.interp(q, s, np.r_[p[:, 1], p[0, 1]])], np.interp(q, s, np.r_[z, z[0]]); p = corner(hairpin(p0, np.array(W.PADS[0][0])), np.array(W.PADS[1][0]) + 4.); d = np.abs(np.arange(len(p))[:, None] / len(p) - np.arange(len(p0))[None] / len(p0)); d = np.minimum(d, 1 - d); z = z0[(np.hypot(p[:, None, 0] - p0[None, :, 0], p[:, None, 1] - p0[None, :, 1]) + 400 * d).argmin(1)]
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(np.vstack([p, p[:1]]), axis=0).T))]; n = int(s[-1] / 2); q = np.linspace(0, s[-1], n, endpoint=False); f = lambda v: np.interp(q, s, np.r_[v, v[0]]); p = np.c_[f(p[:, 0]), f(p[:, 1])]; z = f(z); p = G1(p, 1.2 if drift else 5., axis=0, mode='wrap')
+    t = np.roll(p, -1, 0) - np.roll(p, 1, 0); t /= np.hypot(*t.T)[:, None]; N = np.c_[-t[:, 1], t[:, 0]]; und = np.zeros(n, bool); d, j = W.TREE.query(p, 8); ok = np.abs(W.SH[j] - z[:, None]) < 1.; j = j[np.arange(n), np.where(ok.any(1), ok.argmax(1), 0)]; e = p - W.SC[j]; own = W.SH[j] + W.SG[j] * (e * W.ST[j]).sum(1) + W.SX[j] * (e * W.SN[j]).sum(1); z = np.where(W.SL[j] == -1, own, W.top(p, own)); half = np.where(W.onpad(p), 3., W.SW[j] / 2); x = W.SX[j] * np.sign((W.ST[j] * t).sum(1))
     # begin on the long straight of the Northwestern, west of the junction
-    i0 = int(np.argmin(np.hypot(*(p - (-1500, -990)).T) + 1e3 * (t[:, 0] < 0))); roll = lambda v: np.roll(v, -i0, 0); p, z, t, N, half, x = map(roll, (p, z, t, N, half, x)); A = ax(np.c_[p, z]); w = np.linspace(-1, 1, 7); O = half[:, None] * w; RV = ax(np.concatenate([p[:, None] + N[:, None] * O[..., None], (z[:, None] + x[:, None] * O)[..., None]], -1).reshape(-1, 3)).reshape(n, 7, 3); Lf = np.c_[N[:, 0], 0 * z, -N[:, 1]]; ds = np.r_[0, np.linalg.norm(np.diff(A, axis=0), axis=1)]; pay, _, S, _ = g.line_data(A, A, Lf, O, RV, half, 0 * z); r = np.array([q['radius'] for q in pay]); v = np.minimum(np.sqrt(9. * r), 55.)
+    i0 = int(np.argmin(np.hypot(*(p - ((1250, 531) if drift else (-1500, -990))).T) + 1e3 * (t[:, 0] < 0))); roll = lambda v: np.roll(v, -i0, 0); p, z, t, N, half, x = map(roll, (p, z, t, N, half, x)); A = ax(np.c_[p, z]); w = np.linspace(-1, 1, 7); O = half[:, None] * w; RV = ax(np.concatenate([p[:, None] + N[:, None] * O[..., None], (z[:, None] + x[:, None] * O)[..., None]], -1).reshape(-1, 3)).reshape(n, 7, 3); Lf = np.c_[N[:, 0], 0 * z, -N[:, 1]]; ds = np.r_[0, np.linalg.norm(np.diff(A, axis=0), axis=1)]; pay, _, S, _ = g.line_data(A, A, Lf, O, RV, half, 0 * z); r = np.array([q['radius'] for q in pay]); v = np.minimum(np.sqrt(9. * r), 55.)
     for _ in range(2):
         v[0] = min(v[0], v[-1])
         for i in range(1, n): v[i] = min(v[i], np.sqrt(v[i - 1] ** 2 + 6 * ds[i]))
         v[-1] = min(v[-1], v[0])
         for i in range(n - 2, -1, -1): v[i] = min(v[i], np.sqrt(v[i + 1] ** 2 + 13 * ds[i + 1]))
-    acc = np.gradient(v ** 2 / 2) / np.maximum(ds, .5); X = np.array([[v[i], acc[i] > -.5, np.clip(-acc[i] / 9, 0, 1), 0, q['radius'], q['sides_0'], q['sides_1'], q['camber'], q['direction'], *[q['normal'][c] for c in 'xyz'], ds[i], *[q['forwardVector'][c] for c in 'xyz'], 0, q['grade']] for i, q in enumerate(pay)], '<f4'); sec = float((ds[1:] / v[1:]).sum()); [(D / k).mkdir(parents=True, exist_ok=True) for k in ('ai', 'data', 'ui')]
+    acc = np.gradient(v ** 2 / 2) / np.maximum(ds, .5); X = np.array([[v[i], acc[i] > -.5, np.clip(-acc[i] / 9, 0, 1), 0, q['radius'], q['sides_0'], q['sides_1'], q['camber'], q['direction'], *[q['normal'][c] for c in 'xyz'], ds[i], *[q['forwardVector'][c] for c in 'xyz'], 0, q['grade']] for i, q in enumerate(pay)], '<f4'); sec = float((ds[1:] / v[1:]).sum()); UI = D / 'ui' / stem; D = D / stem; [k.mkdir(parents=True, exist_ok=True) for k in (D / 'ai', D / 'data', UI)]
     def ai(name, m): Q = np.zeros(m, [('p', '<3f4'), ('d', '<f4'), ('i', '<i4')]); Q['p'] = A[:m] + (0, .35, 0); Q['d'] = S[:m]; Q['i'] = np.arange(m); (D / 'ai' / name).write_bytes(struct.pack('<4i', 7, m, int(sec * 1000), 0) + Q.tobytes() + struct.pack('<i', m) + X[:m].tobytes() + a.near_points(Q['p']))
     ai('fast_lane.ai', n); ai('pit_lane.ai', 64)
     def spot(i, o, up): i = i % n; f = np.r_[t[i], (z[(i + 2) % n] - z[i - 2]) / 8]; f = np.array([f[0], f[2], -f[1]]); f /= np.linalg.norm(f); l = np.array([N[i][0], 0, -N[i][1]]); u = np.cross(f, l); q = p[i] + N[i] * o; return np.array([[*l, 0], [*u, 0], [*f, 0], [*ax(np.array([[*q, z[i] + x[i] * o]]))[0] + (0, up, 0), 1]])
     E = [(f'AC_{k}_{j}', spot(-6 - 5 * (j // 3), (-3.5, 0., 3.5)[j % 3], .3)) for k in ('START', 'PIT') for j in range(24)] + [('AC_HOTLAP_START_0', spot(-60, 0., .3))]
     for k in range(3): i = n * k // 3; E += [(f'AC_TIME_{k}_L', spot(i, half[i] + 1, 1.)), (f'AC_TIME_{k}_R', spot(i, -half[i] - 1, 1.))]
     # map: every road, not only the tour
-    allp = np.vstack([ax(np.c_[r['c'], r['h']])[:, [0, 2]] for r in W.R]); lo, hi = allp.min(0), allp.max(0); sc = max(hi - lo) / 1400; im = np.zeros((int((hi - lo)[1] / sc) + 40, int((hi - lo)[0] / sc) + 40, 4), 'u1')
-    for r in W.R: q = ax(np.c_[r['c'], r['h']])[:, [0, 2]]; cv2.polylines(im, [np.round(((q - lo) / sc + 20) * 16).astype('i4')], False, (255, 255, 255, 255), 3, cv2.LINE_AA, 4)
+    own = [ax(np.vstack([np.c_[p, z], np.c_[p, z][:1]]))[:, [0, 2]]]; allp = np.vstack(own if drift else [ax(np.c_[r['c'], r['h']])[:, [0, 2]] for r in W.R]); lo, hi = allp.min(0), allp.max(0); sc = max(hi - lo) / 1400; im = np.zeros((int((hi - lo)[1] / sc) + 40, int((hi - lo)[0] / sc) + 40, 4), 'u1')
+    for q in own if drift else [ax(np.c_[r['c'], r['h']])[:, [0, 2]] for r in W.R]: cv2.polylines(im, [np.round(((q - lo) / sc + 20) * 16).astype('i4')], False, (255, 255, 255, 255), 9 if drift else 3, cv2.LINE_AA, 4)
     cv2.imwrite(str(D / 'map.png'), im); a.ini(D / 'data/map.ini', [('PARAMETERS', dict(WIDTH=im.shape[1], HEIGHT=im.shape[0], MARGIN=20, SCALE_FACTOR=round(sc, 5), MAX_SIZE=1600, X_OFFSET=round(-lo[0] + 20 * sc, 3), Z_OFFSET=round(-lo[1] + 20 * sc, 3), DRAWING_SIZE=10))])
     sf = lambda key, fr, valid=1, **x: dict(KEY=key, FRICTION=fr, DAMPING=0, WAV='', WAV_PITCH=0, FF_EFFECT='NULL', DIRT_ADDITIVE=0, IS_VALID_TRACK=valid, BLACK_FLAG_TIME=0, SIN_HEIGHT=0, SIN_LENGTH=0, IS_PITLANE=0, VIBRATION_GAIN=0, VIBRATION_LENGTH=0) | x
     a.ini(D / 'data/surfaces.ini', [(f'SURFACE_{i}', s) for i, s in enumerate((sf('ROAD', 1.), sf('YARD', .97), sf('GRASS', .62, WAV='grass.wav', DAMPING=.03, DIRT_ADDITIVE=1, SIN_HEIGHT=.03, SIN_LENGTH=.5, VIBRATION_GAIN=.2, VIBRATION_LENGTH=.6)))]); a.ini(D / 'data/lighting.ini', [('LIGHTING', dict(SUN_PITCH_ANGLE=50, SUN_HEADING_ANGLE=30))])
     cams = list(range(0, n, 110)); a.ini(D / 'data/cameras.ini', [('HEADER', dict(VERSION=3, CAMERA_COUNT=len(cams), SET_NAME='Roadside'))] + [(f'CAMERA_{j}', (lambda M, q: dict(NAME=j, POSITION=' ,'.join(f'{c:.3f}' for c in M[3, :3]), FORWARD=' ,'.join(f'{c:.4f}' for c in q), UP='0 ,1 ,0', MIN_FOV=12, MAX_FOV=55, IN_POINT=round(i / n, 6), OUT_POINT=round(min(i + 110, n) / n, 6), SHADOW_SPLIT0=15, SHADOW_SPLIT1=80, SHADOW_SPLIT2=300, NEAR_PLANE=.3, FAR_PLANE=8000, MIN_EXPOSURE=0, MAX_EXPOSURE=10000, DOF_FACTOR=0, DOF_RANGE=10000, DOF_FOCUS=0, DOF_MANUAL=0, SPLINE='', SPLINE_ROTATION=0, FOV_GAMMA=.5, SPLINE_ANIMATION_LENGTH=15, IS_FIXED=0))(spot(i + 60, half[(i + 60) % n] - .3, 3.), -spot(i + 60, 0, 0)[2, :3])) for j, i in enumerate(cams)])
-    km = sum(len(r['c']) for r in W.R) * W.STEP / 1e3; (D / 'ui/ui_track.json').write_text(json.dumps(dict(name=W.NAME, description=f"Auckland's Central Motorway Junction at true scale, from laser survey data: {km:.0f} km of motorway, ramps, viaducts, tunnel and city streets, all joined up. Open two-directional roads to drive as you like; the line is one grand tour.", tags=['freeroam', 'motorway', 'city', 'original', 'New Zealand'], geotags=['-36.8630', '174.7590'], country='New Zealand', city='Auckland', length=str(int(S[-1])), width='14', pitboxes='24', run='open', author='aby312'), indent=1)); b = np.zeros((200, 355, 3), 'u1'); k = 200 / max(im.shape[:2]); q = cv2.resize(im, None, fx=k, fy=k, interpolation=cv2.INTER_AREA); y = np.zeros((200, 355, 4), 'u1'); oy, ox = (200 - q.shape[0]) // 2, (355 - q.shape[1]) // 2; y[oy:oy + q.shape[0], ox:ox + q.shape[1]] = q; cv2.imwrite(str(D / 'ui/outline.png'), y); pre = W.OUT_ / 'preview.jpg'; cv2.imwrite(str(D / 'ui/preview.png'), cv2.resize(cv2.imread(str(pre)), (355, 200), interpolation=cv2.INTER_AREA) if pre.exists() else y[..., :3])
-    print(f'grand tour {S[-1] / 1e3:.1f} km, about {sec / 60:.1f} min; {len(path)} pieces'); np.savez(W.DATA / 'tour.npz', p=p, z=z, half=half); return E
+    km = sum(len(r['c']) for r in W.R) * W.STEP / 1e3; (UI / 'ui_track.json').write_text(json.dumps(dict(name=name, description="A drift loop of a kilometre in Auckland's Grafton Gully: the banked Port ramp loop down to Stanley Street, a hairpin on the crossing, back and up round the corner into Grafton Road, over the bridge above itself. The rest of the junction is open too." if drift else f"Auckland's Central Motorway Junction at true scale, from laser survey data: {km:.0f} km of motorway, ramps, viaducts, tunnel and city streets, all joined up. Open two-directional roads to drive as you like; the line is one grand tour.", tags=['drift', 'circuit', 'city', 'original', 'New Zealand'] if drift else ['freeroam', 'motorway', 'city', 'original', 'New Zealand'], geotags=['-36.8630', '174.7590'], country='New Zealand', city='Auckland', length=str(int(S[-1])), width='6' if drift else '14', pitboxes='24', run='clockwise' if drift else 'open', author='aby312'), indent=1)); b = np.zeros((200, 355, 3), 'u1'); k = 200 / max(im.shape[:2]); q = cv2.resize(im, None, fx=k, fy=k, interpolation=cv2.INTER_AREA); y = np.zeros((200, 355, 4), 'u1'); oy, ox = (200 - q.shape[0]) // 2, (355 - q.shape[1]) // 2; y[oy:oy + q.shape[0], ox:ox + q.shape[1]] = q; cv2.imwrite(str(UI / 'outline.png'), y); pre = W.OUT_ / 'preview.jpg'; cv2.imwrite(str(UI / 'preview.png'), cv2.resize(cv2.imread(str(pre)), (355, 200), interpolation=cv2.INTER_AREA) if pre.exists() else y[..., :3])
+    print(f'{stem}: tightest radius {r.min():.0f} m, line {S[-1] / 1e3:.2f} km, about {sec / 60:.1f} min; {len(path)} pieces'); np.savez(W.DATA / ('grafton.npz' if drift else 'tour.npz'), p=p, z=z, half=half); return E

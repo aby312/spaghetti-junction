@@ -4,7 +4,7 @@ import cv2, numpy as np
 from scipy.ndimage import map_coordinates
 from scipy.spatial import cKDTree
 from paths import DATA
-from layers import X0, Y0, NX, NY
+from layers import X0, Y0, NX, NY, PADS
 from roads import LANE, STEP, STREET
 from points import photo
 R = pickle.load(open(DATA / 'roads2.pkl', 'rb')); N = pickle.load(open(DATA / 'net.pkl', 'rb')); D = pickle.load(open(DATA / 'decks.pkl', 'rb')); _z = np.load(DATA / 'layers.npz'); G, ROAD, UNDER, G0 = (_z[k] for k in ('G', 'road', 'under', 'G0'))
@@ -42,6 +42,9 @@ def within(p, z, margin=0., skip=None, lanes=False, rank=None, k=28, flat=.8, on
     return ok.any(1)
 
 
+def onpad(p, more=0.): return np.any([np.hypot(*(np.atleast_2d(p) - c).T) < r + more for c, r in PADS], 0)
+
+
 def ground(p): return map_coordinates(G, [p[:, 1] - Y0, p[:, 0] - X0], order=1, mode='nearest')
 def deck(d, p): return map_coordinates(d['h'], [p[:, 1] - d['o'][1], p[:, 0] - d['o'][0]], order=1, mode='nearest')
 
@@ -75,6 +78,8 @@ def ribbons(x0, y0, n, res, lev, z=None, big=None, grow=0.):
             if len(q) < 2: continue
             a = r['c'][q] + r['n'][q] * (r['w'][q] / 2 + grow)[:, None]; b = r['c'][q] - r['n'][q] * (r['w'][q] / 2 + grow)[:, None]; P = np.concatenate([np.stack([a[:-1], a[1:], b[1:], b[:-1]], 1)]); P = np.stack([(P[..., 0] - x0) / res, (y0 - P[..., 1]) / res], -1)
             for c in np.round(P * s).astype('i4'): cv2.fillConvexPoly(m, c, 255, cv2.LINE_AA, 4)
+    if 0 in lev and z is None:
+        for (px, py), pr in PADS: cv2.circle(m, (int(round((px - x0) / res * s)), int(round((y0 - py) / res * s))), int(round((pr + grow) / res * s)), 255, -1, cv2.LINE_AA, 4)
     return m.astype('f4') / 255
 
 
@@ -106,7 +111,7 @@ def worn(X, Y, res, d, m):
     seam = inl & (np.abs(a - lw / 2 + .2) < .07) & (soft(X, Y, 9., 9) > -.1); f = np.where(seam, f * .84, f); cr = np.abs(soft(X, Y, 1.1, 11)) < .035; f = np.where(cr & (soft(X, Y, 14., 12) > 1.35), f * .74, f)
     if d is not None: f = np.where((s % 32.) < .16, f * .5, f); f = np.where(np.abs(s % 32. - .4) < .22, f * 1.18, f)
     turn = TURNLAND[np.round(Y - Y0).astype(int).clip(0, NY - 1), np.round(X - X0).astype(int).clip(0, NX - 1)]; tr = np.clip(cv2.remap(np.tile(noise(13), (2, 2)), ((v / .055 + 3 * np.sin(s / 17.)) % 512).astype('f4'), ((s / 9.) % 512).astype('f4'), cv2.INTER_LINEAR) - .8, 0, 1.3)
-    out = np.abs(v) - SLW[J] / 2 - .12; stretch = h(r, np.floor(s / 260.), 9) < .62; red = np.clip(out / .15, 0, 1) * SKIND[J] * stretch * (d is None) * (turn < .5); return (f * (1 - .40 * tr * turn)).astype('f4').clip(.4, 1.4), red.astype('f4')        # red-brown shoulders on much of the motorway (films)
+    out = np.abs(v) - SLW[J] / 2 - .12; stretch = h(r, np.floor(s / 260.), 9) < .62; red = np.clip(out / .15, 0, 1) * SKIND[J] * (np.abs(v) < SW[J] / 2 + 1.) * stretch * (d is None) * (turn < .5); return (f * (1 - .40 * tr * turn)).astype('f4').clip(.4, 1.4), red.astype('f4')        # red-brown shoulders on much of the motorway (films)
 
 
 def _over(c, a, b, q):
