@@ -14,6 +14,9 @@ t0 = time.time(); say = lambda *a: print(f'{time.time() - t0:4.0f} s', *a, flush
 
 
 PADS = [((1343., 628.), 15.5), ((1059., 462.5), 8.5)]  # paved ground wider than the roads through it, for the drift loop: Stanley Street at Alten Road (the hairpin), and the inside of the corner from Grafton Road into the Port ramp (made up)
+LOT = lambda u, v: (1108. + .7071 * u - .7071 * v, 394. + .7071 * u + .7071 * v)      # the car park between Stanley Street and the motorway: metres along it (north-east), and towards the motorway
+PITS = [(1196.5, 457.), (1190., 455.5), LOT(94, -5), LOT(86, -3.5), LOT(76, -.5), LOT(66, .5), LOT(54, 1.), LOT(42, 1.5), LOT(32, 3.), LOT(8, 3.), LOT(1.5, 1.), LOT(-1, -4.5), LOT(1.5, -10), LOT(8, -12), LOT(28, -12), LOT(34, -15), LOT(35.5, -21), LOT(33, -28), (1151., 386.)]      # the pit lane, both layouts
+PADS += [(LOT(u, -4.5), 10.5) for u in (6, 13, 20, 27, 32)] + [(tuple(p), 2.9) for a, b in list(zip(PITS, PITS[1:]))[1:8] + list(zip(PITS, PITS[1:]))[13:18] for p in np.linspace(a, b, 5)]
 
 
 def dem():
@@ -117,8 +120,9 @@ def main():
         q = w * np.exp(-np.abs(h - G0.ravel()[i]) / .12) + 1e-9 * w; k = q > B[i]; BH[i[k]] = h[k]; B[i[k]] = q[k]                 # and the measured ground says which of two is right
     for i, h, w in rib: k = np.abs(h - BH[i]) < .45; np.add.at(S, i[k], (h * w)[k]); np.add.at(V, i[k], w[k])
     m = V > 0; road = m.reshape(NY, NX); RH = np.where(m, S / np.maximum(V, 1e-9), 0).reshape(NY, NX); dist, idx = distance_transform_edt(~road, return_indices=True); near = dist < 6; diff = (RH - G0)[idx[0], idx[1]]; f = np.clip(1 - dist / 3, 0, 1); f = f * f * (3 - 2 * f); small = np.abs(diff) < .6; G = np.where(road, RH, np.where(near & small, G0 + diff * f, G0)).astype('f4'); say('ground: roads moved it by', round(float(np.abs((RH - G0)[road]).mean()) * 100, 1), 'cm on average')
+    was = road.copy()
     for (px, py), pr in PADS:
-        yy, xx = np.mgrid[0:NY, 0:NX]; dd = np.hypot(xx + X0 - px, yy + Y0 - py); w = np.clip((pr + 2 - dd) / 5, 0, 1); G = (G * (1 - w) + gaussian_filter(np.where(road, RH, G0), 2.5) * w).astype('f4'); road |= dd < pr + 1.2
+        q = int(pr) + 12; i, j = int(py - Y0), int(px - X0); sl = np.s_[i - q:i + q, j - q:j + q]; yy, xx = np.mgrid[sl]; dd = np.hypot(xx + X0 - px, yy + Y0 - py); w = np.clip((pr + 2 - dd) / min(5, pr), 0, 1) * ((~was[sl]) | (pr > 5)); G[sl] = G[sl] * (1 - w) + gaussian_filter(np.where(was[sl], RH[sl], G[sl]), 2.5) * w; road[sl] |= dd < pr + 1.2
     for d in D:                                     # a deck comes in to land at the ground's own height
         y, x = np.nonzero(d['m']); a, b = y + d['o'][1] - Y0, x + d['o'][0] - X0; k = (a >= 0) & (a < NY) & (b >= 0) & (b < NX); y, x, a, b = y[k], x[k], a[k], b[k]; k = (np.abs(d['h'][y, x] - G[a, b]) < .3) & road[a, b]; d['h'][y[k], x[k]] = G[a[k], b[k]]
     D = tidy(D, G, road, R)

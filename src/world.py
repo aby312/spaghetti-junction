@@ -4,7 +4,7 @@ import cv2, numpy as np
 from scipy.ndimage import map_coordinates
 from scipy.spatial import cKDTree
 from paths import DATA
-from layers import X0, Y0, NX, NY, PADS
+from layers import X0, Y0, NX, NY, PADS, PITS, LOT
 from roads import LANE, STEP, STREET
 from points import photo
 R = pickle.load(open(DATA / 'roads2.pkl', 'rb')); N = pickle.load(open(DATA / 'net.pkl', 'rb')); D = pickle.load(open(DATA / 'decks.pkl', 'rb')); _z = np.load(DATA / 'layers.npz'); G, ROAD, UNDER, G0 = (_z[k] for k in ('G', 'road', 'under', 'G0'))

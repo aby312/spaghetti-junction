@@ -42,6 +42,25 @@ def corner(p, C, cut=17.):
 def make(W): return dict(freeroam=layout(W, 'freeroam', W.NAME, tour(W)), grafton=layout(W, 'grafton', W.NAME + ' - Grafton Drift', loop(W)))
 
 
+def pitline(W):
+    """The pit lane through the car park beside Stanley Street, a point each metre: layers.PITS. Off every lane that is raced on, or the game takes passing cars for cars in the pits."""
+    from scipy.interpolate import PchipInterpolator
+    P = np.array(W.PITS); s = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; q = np.arange(0, s[-1], 1.); p = G1(np.c_[np.interp(q, s, P[:, 0]), np.interp(q, s, P[:, 1])], 1.8, axis=0, mode='nearest'); return p, W.ground(p)
+
+
+def pitlane(W, D):
+    p, z = pitline(W); A = W.ax(np.c_[p, z]); n = len(p); ds = np.r_[0, np.linalg.norm(np.diff(A, axis=0), axis=1)]; f = np.gradient(A, axis=0); f /= np.linalg.norm(f, axis=1)[:, None]; Q = np.zeros(n, [('p', '<3f4'), ('d', '<f4'), ('i', '<i4')]); Q['p'] = A + (0, .35, 0); Q['d'] = np.cumsum(ds); Q['i'] = np.arange(n)
+    X = np.array([[14., 1, 0, 0, 200., 2., 2., 0, 0, 0, 1, 0, ds[i], *f[i], 0, 0] for i in range(n)], '<f4'); (D / 'ai/pit_lane.ai').write_bytes(struct.pack('<4i', 7, n, int(ds.sum() / 14 * 1000), 0) + Q.tobytes() + struct.pack('<i', n) + X.tobytes() + W.a.near_points(Q['p']))
+
+
+def boxes(W):
+    """24 places in two rows, noses to the lane on their side."""
+    out = []
+    for j in range(24):
+        u, v, up = (5.5 + 2.55 * (j % 12), -1.7, 1.) if j < 12 else (5.5 + 2.55 * (j % 12), -7.4, -1.); q = np.array([W.LOT(u, v)]); f = np.array([-.7071, .7071]) * up; l = np.array([-f[1], f[0]]); h = lambda e: float(W.ground(np.atleast_2d(e))[0]); g3 = lambda e: np.array([e[0], (h(q[0] + e * 1.5) - h(q[0] - e * 1.5)) / 3, -e[1]]); F = g3(f); F /= np.linalg.norm(F); L = g3(l); L -= F * (F @ L); L /= np.linalg.norm(L); out.append((f'AC_PIT_{j}', np.array([[*L, 0], [*np.cross(F, L), 0], [*F, 0], [*W.ax(np.c_[q, [h(q[0])]])[0] + (0, .3, 0), 1]])))
+    return out
+
+
 def layout(W, stem, name, path):
     drift = stem == 'grafton'; a, g, ax, D = W.a, W.g, W.ax, W.OUTD; P, Z = [], []
     where = {}                                             # stations of every piece, in its own direction
@@ -63,9 +82,9 @@ def layout(W, stem, name, path):
         for i in range(n - 2, -1, -1): v[i] = min(v[i], np.sqrt(v[i + 1] ** 2 + 13 * ds[i + 1]))
     acc = np.gradient(v ** 2 / 2) / np.maximum(ds, .5); X = np.array([[v[i], acc[i] > -.5, np.clip(-acc[i] / 9, 0, 1), 0, q['radius'], q['sides_0'], q['sides_1'], q['camber'], q['direction'], *[q['normal'][c] for c in 'xyz'], ds[i], *[q['forwardVector'][c] for c in 'xyz'], 0, q['grade']] for i, q in enumerate(pay)], '<f4'); sec = float((ds[1:] / v[1:]).sum()); UI = D / 'ui' / stem; D = D / stem; [k.mkdir(parents=True, exist_ok=True) for k in (D / 'ai', D / 'data', UI)]
     def ai(name, m): Q = np.zeros(m, [('p', '<3f4'), ('d', '<f4'), ('i', '<i4')]); Q['p'] = A[:m] + (0, .35, 0); Q['d'] = S[:m]; Q['i'] = np.arange(m); (D / 'ai' / name).write_bytes(struct.pack('<4i', 7, m, int(sec * 1000), 0) + Q.tobytes() + struct.pack('<i', m) + X[:m].tobytes() + a.near_points(Q['p']))
-    ai('fast_lane.ai', n); ai('pit_lane.ai', 64)
+    ai('fast_lane.ai', n); pitlane(W, D)
     def spot(i, o, up): i = i % n; f = np.r_[t[i], (z[(i + 2) % n] - z[i - 2]) / 8]; f = np.array([f[0], f[2], -f[1]]); f /= np.linalg.norm(f); l = np.array([N[i][0], 0, -N[i][1]]); u = np.cross(f, l); q = p[i] + N[i] * o; return np.array([[*l, 0], [*u, 0], [*f, 0], [*ax(np.array([[*q, z[i] + x[i] * o]]))[0] + (0, up, 0), 1]])
-    E = [(f'AC_{k}_{j}', spot(-6 - 5 * (j // 3), (-3.5, 0., 3.5)[j % 3], .3)) for k in ('START', 'PIT') for j in range(24)] + [('AC_HOTLAP_START_0', spot(-60, 0., .3))]
+    E = [(f'AC_{k}_{j}', spot(-6 - 5 * (j // 3), (-3.5, 0., 3.5)[j % 3], .3)) for k in ('START', 'PIT') for j in range(24)] + [('AC_HOTLAP_START_0', spot(-60, 0., .3))]; E = [e for e in E if '_PIT_' not in e[0]] + boxes(W)
     for k in range(3): i = n * k // 3; E += [(f'AC_TIME_{k}_L', spot(i, half[i] + 1, 1.)), (f'AC_TIME_{k}_R', spot(i, -half[i] - 1, 1.))]
     # map: every road, not only the tour
     own = [ax(np.vstack([np.c_[p, z], np.c_[p, z][:1]]))[:, [0, 2]]]; allp = np.vstack(own if drift else [ax(np.c_[r['c'], r['h']])[:, [0, 2]] for r in W.R]); lo, hi = allp.min(0), allp.max(0); sc = max(hi - lo) / 1400; im = np.zeros((int((hi - lo)[1] / sc) + 40, int((hi - lo)[0] / sc) + 40, 4), 'u1')
