@@ -253,7 +253,7 @@ def holes():
     for r_, r in enumerate(R):
         n = len(r['c']); s = np.arange(0, n - 1 + 1e-6, .25); at = lambda v: np.interp(s, np.arange(n), v); c = np.c_[at(r['c'][:, 0]), at(r['c'][:, 1])]; m = np.c_[at(r['n'][:, 0]), at(r['n'][:, 1])]; h, x, w = at(r['h']), at(r['x']), at(r['w']) / 2 + .02; o = np.arange(-9., 9.01, .3); P = np.concatenate([c[:, None] + m[:, None] * o[:, None], (h[:, None] + x[:, None] * o)[..., None]], 2); inn = np.abs(o) <= w[:, None]; q = P[inn]; no = np.isnan(H(q, -4., 2.))
         if not no.any(): continue
-        low = within(q[no][:, :2], q[no][:, 2] - 2.1, .25, skip=np.full(int(no.sum()), r_), lanes=True, flat=1.9); k = np.zeros(len(q), bool); k[np.flatnonzero(no)[~low]] = True; g_ = np.zeros(inn.shape, 'u1'); g_[inn] = k
+        low = within(q[no][:, :2], q[no][:, 2] - 2.1, .8, skip=np.full(int(no.sum()), r_), lanes=True, flat=1.9); k = np.zeros(len(q), bool); k[np.flatnonzero(no)[~low]] = True; g_ = np.zeros(inn.shape, 'u1'); g_[inn] = k
         if not g_.any(): continue
         from scipy.ndimage import distance_transform_edt, gaussian_filter
         g_ = cv2.dilate(g_, np.ones((5, 5), 'u1')) & (np.abs(o) <= w[:, None] + .7).astype('u1'); A = P.copy(); near = np.argwhere(cv2.dilate(g_, np.ones((7, 7), 'u1')) > 0); e_ = np.full(g_.shape, np.nan); e_[tuple(near.T)] = H(P[tuple(near.T)], -.6, .6); has = np.isfinite(e_); ix = distance_transform_edt(~has, return_distances=False, return_indices=True) if has.any() else None; full = e_[ix[0], ix[1]] if has.any() else np.zeros(g_.shape); A[..., 2] += np.where(has, e_, gaussian_filter(full, 1.)) - .004         # as high as the surface it joins
@@ -261,6 +261,18 @@ def holes():
         if not len(F): continue
         u, inv = np.unique(F, return_inverse=True); V = A.reshape(-1, 3)[u]; put('patch', V, inv.reshape(-1, 3), V[:, :2] / 8, soil('tunnel_road', 'tunnel_road', 'road'), 'road', up=True); tot += len(b) * .15; places.append((r_, V[:, :2].mean(0).round().tolist(), round(len(b) * .15, 1)))
     print('   holes closed on roads:', len(places), [p for p in sorted(places, key=lambda p: -p[2])[:12]]); lap(f'{tot:.0f} square metres of road laid over holes')
+
+
+def guard():
+    """A barrier wherever a car could leave the seal and fall: beside a drop with nothing in the way, where the barriers of ground, decks and tunnels leave a gap between them."""
+    import re; from hits import Hit, open_edges, solid_points
+    F = lambda pat: np.concatenate([V[I][:, :3].reshape(-1, 3, 3) for n, V, I, *_ in a.MESH if re.match(pat, n)]).astype(float)[:, :, [0, 2, 1]] * (1, -1, 1); E = open_edges(R, Hit(F(r'\d+(ROAD|YARD|GRASS)_')), solid_points(F(r'\d+WALL')), STEP); tot = 0; places = []
+    for (i, sd), bad in E.items():
+        r = R[i]; bad = np.convolve(bad, np.ones(5), 'same') > 0; bad = cv2.morphologyEx(bad.astype('u1')[None], cv2.MORPH_CLOSE, np.ones((1, 5), 'u1'))[0] > 0; o = sd * (r['w'] / 2 + .12); p = r['c'] + r['n'] * o[:, None]; z = r['h'] + r['x'] * o; bad &= ~within(p, z, -.15, skip=np.full(len(p), i), lanes=True, flat=1.1)
+        for k in runs(bad, 2):
+            q = np.c_[p[k], z[k]]; s = np.r_[0, np.cumsum(np.hypot(*np.diff(q[:, :2], axis=0).T))]; w = np.arange(0, s[-1] + .01, 1.); q = np.stack([np.interp(w, s, q[:, c]) for c in range(3)], 1)
+            if len(q) > 2: rail('barrier', q, (False, False)); tot += s[-1]; places.append((i, 'left' if sd > 0 else 'right', int(k[0] * STEP), int(k[-1] * STEP)))
+    lap(f'{tot:.0f} m of barrier beside open drops: {places}')
 
 
 def pick(d):
@@ -558,7 +570,7 @@ def trees(P):
 
 if __name__ == '__main__':
     import shutil; [shutil.rmtree(OUTD / q, ignore_errors=True) for q in ('ai', 'data', 'ui', 'freeroam', 'grafton')]; [(OUTD / q).unlink(missing_ok=True) for q in ('models.ini', 'map.png')]; OUTD.mkdir(parents=True, exist_ok=True); CONC = a.plain('concrete', a.tex('concrete', aged((140, 137, 129), 3)), .9); PANEL = a.plain('panel', a.tex('panel', aged((134, 132, 126), 5, .15, 4)), .9); FOLD = a.plain('folded', a.tex('folded', folded()), .9); CONC2 = colour('concrete_dark', (128, 125, 118)); CONC3 = colour('concrete_pale', (196, 194, 188)); CREAM = colour('cream', (206, 192, 156)); RIBBED = a.plain('ribbed', a.tex('ribbed', ribbed()), .9); LIGHT = colour('lightstrip', (255, 236, 190), glow=3.); DARK = colour('dark', (40, 40, 40)); STEEL = colour('steel', (150, 153, 155), .6); [twin(m) for m in (CONC, CONC2, CREAM, RIBBED, PANEL, FOLD)]; WHITE = colour('white_paint', (226, 226, 220), .8, 4); ROOF = [colour('roof_a', (118, 118, 116)), colour('roof_b', (150, 150, 148)), colour('roof_c', (104, 84, 76))]
-    land(); walls(); decks(); covered(); holes(); edges(); lines(); lamps(); gantries(); overhead(); bends(); town()
+    land(); walls(); decks(); covered(); holes(); edges(); guard(); lines(); lamps(); gantries(); overhead(); bends(); town()
     np.save(DATA / 'lamps.npy', np.array(LAMPS)); painted(); import routes; E = routes.make(sys.modules[__name__]); lap('routes')
     with ThreadPoolExecutor(6) as ex: [None for _ in ex.map(lambda n: len(a.packed(n)), list(a.TEX))]
     lap('pictures packed'); a.write(OUTD / f'{ID}.kn5')

@@ -56,6 +56,33 @@ def _ribbon(r, sel, grow):
     ok = (np.abs(v) <= w[i]) & (np.abs(u) <= STEP * 1.01); x, y, i, u, v, s = x[ok], y[ok], i[ok], u[ok], v[ok], s[ok]; return (y - Y0) * NX + x - X0, h[i] + s * u + r['x'][k][i] * v, np.clip((w[i] - np.abs(v)) / 5., .02, 1)
 
 
+def level(R, N, most=1.6):
+    """Where one road splits off another they are one surface: heights that disagree there meet halfway, eased over 30 m."""
+    from scipy.ndimage import gaussian_filter1d as G1, maximum_filter1d
+    from roads import seal_width
+    c, n, t, x = (np.concatenate([r[k] for r in R]) for k in ('c', 'n', 't', 'x')); lw = np.concatenate([seal_width(N, r) for r in R]); at = np.r_[0, np.cumsum([len(r['h']) for r in R])]; own = np.repeat(np.arange(len(R)), np.diff(at)); idx = np.arange(len(own)); d, j = cKDTree(c).query(c, 40, distance_upper_bound=14.); near = np.isfinite(d); j = np.where(near, j, 0); e = c[j] - c[:, None]; u, v = (e * t[:, None]).sum(2), (e * n[:, None]).sum(2); same = near & (np.abs(u) < STEP) & ((t[j] * t[:, None]).sum(2) > .9) & ((own[j] != own[:, None]) | (np.abs(j - idx[:, None]) > 40)) & (np.abs(v) < (lw[j] + lw[:, None]) / 2 - .8); first = None
+    for turn in range(6):
+        h = np.concatenate([r['h'] for r in R]); mine = h[:, None] + x[:, None] * v / 2; q = c[:, None] + e / 2 - c[j]; its = h[j] + x[j] * (q * n[j]).sum(2); dz = np.where(same & (np.abs(its - mine) < most), its - mine, 0.); k = np.abs(dz).argmax(1); s = dz[idx, k] / 2; has = same.any(1); first = np.abs(s).max() if first is None else first
+        for r, a, b in zip(R, at, at[1:]):
+            q, m = s[a:b], has[a:b].astype(float)
+            if m.any(): g = G1(q * m, 7., mode='nearest') / np.maximum(G1(m, 7., mode='nearest'), .35); r['h'] = r['h'] + np.where(m > 0, .5 * q + .5 * g, g)
+    say(f'roads levelled where they part: {has.sum() * STEP / 1e3:.1f} km, largest difference {2 * first:.2f} m before, {2 * np.abs(s).max():.2f} m after')
+
+
+def apart(R, N, need=1.5, most=1.7):
+    """Two roads at different heights whose lanes lie over one another's edges in the map data: each gives way sideways until `need` metres lie between the lanes, for the wall. Eased in and out over 25 m; roads that run into one another at one height stay."""
+    from scipy.ndimage import gaussian_filter1d as G1, maximum_filter1d
+    from roads import seal_width
+    c, h, n, t = (np.concatenate([r[k] for r in R]) for k in ('c', 'h', 'n', 't')); lw = np.concatenate([seal_width(N, r) for r in R]); at = np.r_[0, np.cumsum([len(r['h']) for r in R])]; own = np.repeat(np.arange(len(R)), np.diff(at)); idx = np.arange(len(h)); move = np.zeros(len(h))
+    for turn in range(3):
+        cc = c + n * move[:, None]; d, j = cKDTree(cc).query(cc, 40, distance_upper_bound=18.); ok = np.isfinite(d); j = np.where(ok, j, 0); e = cc[j] - cc[:, None]; u, v = (e * t[:, None]).sum(2), (e * n[:, None]).sum(2); dh = np.abs(h[j] - h[:, None]); ok &= (np.abs(u) < STEP) & (dh > .3) & (dh < 4.5) & (np.abs((t[j] * t[:, None]).sum(2)) > .85) & ((own[j] != own[:, None]) | (np.abs(j - idx[:, None]) > 40)) & (np.abs(v) > .8); lack = np.where(ok, (lw[j] + lw[:, None]) / 2 + need - np.abs(v), 0).clip(0); k = lack.argmax(1); s = lack[idx, k] * -np.sign(v[idx, k]) / 2
+        for a, b in zip(at, at[1:]):
+            q = s[a:b]; g = np.where(q > 0, maximum_filter1d(q, 9), -maximum_filter1d(-q, 9)) if (q > 0).any() != (q < 0).any() else q; g = maximum_filter1d(q.clip(0), 9) - maximum_filter1d((-q).clip(0), 9); move[a:b] = np.clip(move[a:b] + G1(g, 5., mode='nearest'), -most, most)
+    for a, b in zip(at, at[1:]): f = np.minimum(np.arange(b - a), np.arange(b - a)[::-1]) / 12.; move[a:b] *= np.clip(f, 0, 1)            # roads still meet at their ends
+    for r, a, b in zip(R, at, at[1:]): r['c'] = r['c'] + r['n'] * move[a:b, None]
+    say(f'roads moved apart: {(np.abs(move) > .1).sum() * STEP / 1e3:.1f} km of road by more than 10 cm, most {np.abs(move).max():.2f} m')
+
+
 def tidy(D, G, road, R):
     """Footbridges whose handrails or roof came out as a second deck lose it; bridges that no road of ours uses are carried on to the bank, where the laser's label stops short of it."""
     lanes = [q for r in R for q in parts(r, np.ones(len(r['h']), bool), .6)]; LI, LH = np.concatenate([q[0] for q in lanes]), np.concatenate([q[1] for q in lanes]); pad = 12; keep = []; gone = far = 0
@@ -78,6 +105,7 @@ def tidy(D, G, road, R):
 
 def main():
     R = pickle.load(open(DATA / 'roads.pkl', 'rb')); N = pickle.load(open(DATA / 'net.pkl', 'rb')); G0 = dem(); P = np.load(DATA / 'points.npz'); say('read')
+    apart(R, N)
     for (px, py), pr in FOLLOW:                     # streets whose own heights disagree where they meet: there they take the surveyed ground's
         gs = gaussian_filter(G0, 2.)
         for r in R: d = np.hypot(*(r['c'] - (px, py)).T); f = np.clip((pr + 10 - d) / 10, 0, 1); f = f * f * (3 - 2 * f); near = np.abs(look(gs, r['c']) - r['h']) < 2; f *= near; q = [look(gs, r['c'] + r['n'] * s * 3.) for s in (-1, 1)]; r['h'] = r['h'] * (1 - f) + look(gs, r['c']) * f; r['x'] = r['x'] * (1 - f) + np.clip((q[1] - q[0]) / 6, -.07, .07) * f
@@ -130,12 +158,14 @@ def main():
     say('square metres of deck steeper than any road taken out:', cuts); D.sort(key=lambda d: -int(d['m'].sum())); say(len(D), 'decks of', round(sum(d['m'].sum() for d in D) / 1e4, 1), 'hectares; biggest', [int(d['m'].sum()) for d in D[:8]], 'cells doubled inside one deck:', sum(d['twice'] for d in D))
     # ground: the roads' own shape, eased into the land over 3 m past the seal
     S, V, B, BH = np.zeros(NX * NY), np.zeros(NX * NY), np.zeros(NX * NY), np.zeros(NX * NY); rib = [q for r in R for q in parts(r, r['lev'] == 0, 1.5)]              # stretch by stretch: a road can lie beside itself, and one stretch names a place only once
-    # but a road always keeps the ground under its own lanes: only shoulders are given away
-    core = [np.concatenate([q[0] for q in parts(dict(r, w=seal_width(N, r) + 1.), r['lev'] == 0)] or [np.zeros(0, int)]) for r in R]; ribr = [n for n, r in enumerate(R) for q in parts(r, r['lev'] == 0, 1.5)]
-    for (i, h, w), rn in zip(rib, ribr):                # who is deepest inside its own seal owns the place; others are mixed in only where they agree with it, or two roads with a wall between them would become one slope
-        q = w * np.exp(-np.abs(h - G0.ravel()[i]) / .12) + 1e-9 * w + np.isin(i, core[rn]); k = q > B[i]; BH[i[k]] = h[k]; B[i[k]] = q[k]                 # and the measured ground says which of two is right
+    # between two roads the ground is shared out halfway between their lanes, so that a wall there stands clear of both
+    ribl = [q for r in R for q in parts(dict(r, w=seal_width(N, r)), r['lev'] == 0, 2.9)]; assert len(ribl) == len(rib)
+    def rank(i, q): o = np.argsort(q[0]); k = np.searchsorted(q[0][o], i).clip(0, len(o) - 1); return np.where(q[0][o][k] == i, q[2][o][k], 0.)
+    for (i, h, w), rn in zip(rib, ribl):                # who is deepest inside its own seal owns the place; others are mixed in only where they agree with it, or two roads with a wall between them would become one slope
+        q = w * np.exp(-np.abs(h - G0.ravel()[i]) / .12) + 1e-9 * w + 10 * rank(i, rn); k = q > B[i]; BH[i[k]] = h[k]; B[i[k]] = q[k]                 # and the measured ground says which of two is right
     for i, h, w in rib: k = np.abs(h - BH[i]) < .45; np.add.at(S, i[k], (h * w)[k]); np.add.at(V, i[k], w[k])
     m = V > 0; road = m.reshape(NY, NX); RH = np.where(m, S / np.maximum(V, 1e-9), 0).reshape(NY, NX); dist, idx = distance_transform_edt(~road, return_indices=True); near = dist < 6; diff = (RH - G0)[idx[0], idx[1]]; f = np.clip(1 - dist / 3, 0, 1); f = f * f * (3 - 2 * f); small = np.abs(diff) < .6; G = np.where(road, RH, np.where(near & small, G0 + diff * f, G0)).astype('f4'); say('ground: roads moved it by', round(float(np.abs((RH - G0)[road]).mean()) * 100, 1), 'cm on average')
+    sm = cv2.bilateralFilter(G.astype('f4'), 9, .22, 2.2); inner = cv2.erode(road.astype('u1'), np.ones((3, 3), 'u1')) > 0; say('seal smoothed, moved by', round(float(np.abs(sm - G)[inner].mean() * 1000), 1), 'mm on average, 99.9 % under', round(float(np.percentile(np.abs(sm - G)[inner], 99.9) * 100), 1), 'cm'); G = np.where(inner, sm, G).astype('f4')         # where roads run into one another; real steps stay
     was = road.copy()
     for (px, py), pr in PADS:
         q = int(pr) + 12; i, j = int(py - Y0), int(px - X0); sl = np.s_[i - q:i + q, j - q:j + q]; yy, xx = np.mgrid[sl]; dd = np.hypot(xx + X0 - px, yy + Y0 - py); w = np.clip((pr + 2 - dd) / min(5, pr), 0, 1) * ((~was[sl]) | (pr > 5)); G[sl] = G[sl] * (1 - w) + gaussian_filter(np.where(was[sl], RH[sl], G[sl]), 2.5) * w; road[sl] |= dd < pr + 1.2

@@ -1,4 +1,4 @@
-"""Rays straight down on the finished faces: shared by the build (holes()) and the check."""
+"""Rays straight down on the finished faces, and edges a car can fall off: shared by the build and the check."""
 import numba as nb, numpy as np
 
 
@@ -40,3 +40,24 @@ class Hit:
     def __init__(s, T, c=4.):
         s.T, s.c = T.astype('f8'), c; s.x0, s.y0 = T[:, :, 0].min() - 1, T[:, :, 1].min() - 1; s.nx, s.ny = int((T[:, :, 0].max() - s.x0) / c) + 2, int((T[:, :, 1].max() - s.y0) / c) + 2; st = np.zeros(s.nx * s.ny + 1, np.int64); n = bins(s.T, s.x0, s.y0, c, s.nx, s.ny, False, st, np.zeros(0, np.int64)); st = np.cumsum(st); s.idx = np.zeros(n, np.int64); bins(s.T, s.x0, s.y0, c, s.nx, s.ny, True, st[:-1].copy(), s.idx); s.start = st
     def __call__(s, P, lo, hi, best=0): return cast(s.T, s.x0, s.y0, s.c, s.nx, s.ny, s.start, s.idx, P.astype('f8'), lo, hi, best)
+
+
+def solid_points(T, step=.35):
+    """Points all over a set of faces, close enough together that a car cannot pass between them."""
+    e = np.stack([np.linalg.norm(T[:, (i + 1) % 3] - T[:, i], axis=1) for i in range(3)], 1).max(1); n = np.clip(np.ceil(e / step), 1, 60).astype(int); W = []
+    for k in np.unique(n): u, v = np.mgrid[0:k + 1, 0:k + 1].reshape(2, -1) / k; q = u + v <= 1.0001; u, v = u[q][:, None], v[q][:, None]; t = T[n == k]; W.append((t[:, None, 0] * (1 - u - v) + t[:, None, 1] * u + t[:, None, 2] * v).reshape(-1, 3))
+    return np.concatenate(W)
+
+
+def open_edges(R, H, W, step, drop=1.4, reach=2.4):
+    """Per road and side: the stations where the ground falls by more than `drop` within `reach` of the seal before a wall stands in the way. H: Hit on the ground faces; W: solid_points of the walls."""
+    from scipy.spatial import cKDTree
+    K = cKDTree(W * (1, 1, .8)); off = np.arange(-.6, reach + .01, .3); out = {}
+    for i, r in enumerate(R):
+        for sd in (1, -1):
+            o = r['w'][:, None] / 2 + off; P = np.concatenate([r['c'][:, None] + sd * r['n'][:, None] * o[..., None], np.repeat((r['h'] + r['x'] * sd * r['w'] / 2)[:, None, None], len(off), 1)], 2); q = P.reshape(-1, 3); fall = np.isnan(H(q, -drop, 1.2)); some = fall.reshape(len(o), -1).any(1); wall = np.zeros(len(q), bool)
+            if not some.any(): continue
+            k = np.repeat(some, len(off))
+            for up in (.25, .5, .8): wall[k] |= K.query((q[k] + (0, 0, up)) * (1, 1, .8), distance_upper_bound=.36)[0] < .36
+            F, B = fall.reshape(len(o), -1), wall.reshape(len(o), -1); a = np.where(F.any(1), F.argmax(1), 999); b = np.where(B.any(1), B.argmax(1), 999); out[i, sd] = (a < 999) & (b > a)
+    return out
