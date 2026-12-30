@@ -17,7 +17,7 @@ Freeroam: drive anywhere.
 Grafton Drift: a 1 km drift loop.
 
 KNOWN PROBLEMS
-Some walls stand slightly inside a lane. There are small bumps. AI cars can't pit on Freeroam. The F3 camera sticks after the first press.
+Some walls stand slightly inside a lane. There are small bumps. AI cars can't pit on Freeroam.
 
 It's a game track, not a map.
 """
