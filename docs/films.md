@@ -1,13 +1,28 @@
 # Films and other sources to compare with (30 Dec 2026)
-Watched in the browser, only to look: nothing is downloaded, cut or measured from them.
+Watched in the browser, only to look: nothing is downloaded or cut, and no picture from them goes into the track. We read off where things are and what they look like.
 
 | Film | Shows |
 |---|---|
-| https://www.youtube.com/watch?v=_LmXeB4csps (FreewayBrent, 3 months old) | SH16 into the city and right through the junction to Parnell: 95 s on. Best for signs, gantries, piers, planting |
+| https://www.youtube.com/watch?v=SaJ-39S9NaI (FreewayBrent, 9 years old) | **SH1 south, Harbour Bridge to Newmarket: 140 s on is our track.** Best for walls, viaduct edges, gantries, the slatted cover by Karangahape Road |
+| https://www.youtube.com/watch?v=_LmXeB4csps (FreewayBrent, 3 months old) | SH16 into the city and right through the junction to Parnell: 95 s on. Signs, gantries, piers, planting |
+| https://www.youtube.com/watch?v=_NewxaIZYjw (4K) | SH16 into the city: 950 s on. Shoulders, lamps, planting, the five-board gantry |
+| https://www.youtube.com/watch?v=PHNHsL4f_N8 (15 years old, tunnel just open) | **Victoria Park Tunnel and its approach walls**, 40 s on |
 | https://www.youtube.com/watch?v=LjEa5_9LMjI (GoPro, 5 years old) | SH1 north through Victoria Park Tunnel, 60 to 150 s |
 | https://www.youtube.com/watch?v=Gm2ZLqWNXy8 (4K, 4 months old) | K Road to Mt Wellington, southbound; Newmarket viaduct |
-| https://www.youtube.com/watch?v=JBeYiOafyyw, Fkhz3kyLy-E, Hr-OkiFO5y4 | not watched yet |
+| https://www.youtube.com/watch?v=w0wD1Fe1m50 | mostly Karangahape Road itself, which is not in our network; end not looked at |
+| https://www.youtube.com/watch?v=s3dZFgDmHF0 | a kite over Princes Street: not the junction. Towers: mostly pale concrete and glass |
+| JBeYiOafyyw, Fkhz3kyLy-E, Hr-OkiFO5y4, l2PJ4dySaPc, dpjEHP-WO50, qU4c9ElifGQ | not watched |
 
-**Seen:** dark smooth seal; concrete barriers about a metre high both sides, steel guard rail in places; single-arm lamp posts; steel truss gantries, green signs, yellow EXIT ONLY panels; red scoria and flax on the banks; ribbed cream retaining walls; tunnel with cream walls, a light strip each side, warm lamps, dark ceiling; white sculpted piers under one overbridge.
+## What the films show
+- **Seal:** even dark grey, smooth, long lanes without many patches; steel or tar joints right across at every viaduct span. **Shoulders red-brown** on much of SH16, on ramps and in the painted triangles.
+- **Barriers:** concrete, about 0.9 m, weathered grey with dark runs, darker than ours; steel W-beam in places. A drawn wave runs along some of them in the middle of the junction.
+- **Viaduct edges:** low concrete, about 0.6 to 0.7 m, with a steel rail on short brackets on top or outside.
+- **Walls:** the approach to Victoria Park Tunnel has pale grey precast panels, folded so that light and dark wedges alternate, on a smooth barrier foot. Elsewhere plain grey concrete with dark streaks and upright joints; crib wall in one cutting; panels with a fern pattern under the Karangahape Road cover, whose roof is open slats on one side.
+- **Tunnel:** glossy cream walls over a pale foot, one unbroken strip of white light each side, rows of warm orange lamps above it (close together at the mouth, wider apart inside, a third row in the middle at the mouth), dark ceiling with pipes and cables. A dark message board over the mouth.
+- **Gantries:** grey steel truss over the whole carriageway, 4 or 5 green boards side by side, exit number on a small board above, yellow band "EXIT ONLY" with a black arrow below.
+  - SH1 south, just before the Jacobs Ladder footbridge: Fanshawe St (424A, exit only) | 16 East, Cook St, Port (424B-C, only) | 16 West, Helensville (424D, only) | 1 South, Manukau, Hamilton.
+  - SH16 east, 500 m before Newton Road: Newton Rd (5) | 1 North, Whangarei (4A) | Nelson St (4B) | 1 South, Hamilton (4C) | 16 East, Port.
+- **Lamps:** double-arm posts in the median, single-arm at the sides, about 12 m; a few tall masts in the middle of the junction. Round 80 signs; yellow diamond merge signs.
+- **Banks:** dense dark shrubs and flax, 1 to 4 m, right up to the barrier. Hardly any open grass.
 
 **Google Earth and Street View are not a source.** Google's Geo Guidelines (read 30 Dec 2026) rule out rebuilding 3D models from Earth and tracing from Street View. The 2024 laser survey and aerial photo are used instead.
