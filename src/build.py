@@ -1,6 +1,6 @@
 """The junction as an original-Assetto-Corsa track, which ACECM's converter turns into an EVO one: python src/build.py -> out/ac/spaghetti_nz
 Writer and materials come from the Scenic Drive project (C:/Projects/scenic-drive-nz/src)."""
-import json, pathlib, struct, sys, time
+import json, os, pathlib, struct, sys, time
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, str(pathlib.Path(__file__).parent)); from world import *; import rims; from paths import OUT, ID, NAME
 OUT_ = OUT; HERE = [m for m in ('paths', 'layers', 'roads', 'points') if m in sys.modules]; KEEP = {m: sys.modules.pop(m) for m in HERE}; sys.modules['layers_'] = KEEP['layers']
@@ -8,7 +8,7 @@ sys.path.insert(0, 'C:/Projects/scenic-drive-nz/src'); sys.argv = sys.argv[:1]; 
 import triangle
 from scipy.ndimage import gaussian_filter1d as G1
 from scipy.spatial import Delaunay
-T_ = 128; T0 = time.time(); lap = lambda w: print(f'{time.time() - T0:4.0f} s  {w}', flush=True); OUTD = OUT_ / 'ac' / ID; a.D = OUTD; g.H0 = 0.; ax = g.ax; g.ax = ax
+T_ = 128; T0 = time.time(); lap = lambda w: print(f'{time.time() - T0:4.0f} s  {w}', flush=True); OUTD = OUT_ / ('original' if os.environ.get('ORIGINAL') else 'ac') / ID; a.D = OUTD; g.H0 = 0.; ax = g.ax; g.ax = ax
 a.KEY.update(road='ROAD', deck='ROAD', grass='GRASS', wall='WALL', yard='YARD'); cv2.setNumThreads(2)
 TX = 'D:/Data/scenic-drive-nz/assets/tex/'
 
@@ -584,10 +584,22 @@ def trees(P):
     lap(f'{len(P)} trees')
 
 
+def pits():
+    """Original game only: the ground under the pit boxes and the lane beside them as a surface of its own, PITS, or its drivers steer from the box straight for the driving line. Stops well before both ends of the lane."""
+    import re, routes; from shapely.geometry import LineString, Polygon; from matplotlib.path import Path as P_
+    p, _ = routes.pitline(sys.modules[__name__]); area = P_(np.array(LineString(p[66:161]).buffer(3.6).union(Polygon(p[72:158]).buffer(0)).simplify(.05).exterior.coords)); new = []; n = 0
+    for m in a.MESH:
+        if not re.match(r'\d+(ROAD|YARD|GRASS)_', m[0]): new.append(m); continue
+        T = m[2].reshape(-1, 3); c = m[1][T][:, :, :3].mean(1); k = area.contains_points(np.c_[c[:, 0], -c[:, 2]])
+        for q, name in ((~k, m[0]), (k, re.sub(r'^(\d+)[A-Z]+_', r'9\g<1>PITS_', m[0]))):
+            if q.any(): used, inv = np.unique(T[q], return_inverse=True); v = m[1][used]; lo, hi = v[:, :3].min(0), v[:, :3].max(0); new.append((name, v, inv.astype('<u2').ravel(), *m[3:8], (lo + hi) / 2, float(np.linalg.norm(hi - lo) / 2))); n += int(q.sum()) * name.count('PITS')
+    a.MESH[:] = new; lap(f'{n} faces of pit surface')
+
+
 if __name__ == '__main__':
     import shutil; [shutil.rmtree(OUTD / q, ignore_errors=True) for q in ('ai', 'data', 'ui', 'freeroam', 'grafton')]; [(OUTD / q).unlink(missing_ok=True) for q in ('models.ini', 'map.png')]; OUTD.mkdir(parents=True, exist_ok=True); CONC = a.plain('concrete', a.tex('concrete', aged((140, 137, 129), 3)), .9); PANEL = a.plain('panel', a.tex('panel', aged((134, 132, 126), 5, .15, 4)), .9); FOLD = a.plain('folded', a.tex('folded', folded()), .9); CONC2 = colour('concrete_dark', (128, 125, 118)); CONC3 = colour('concrete_pale', (196, 194, 188)); CREAM = colour('cream', (206, 192, 156)); RIBBED = a.plain('ribbed', a.tex('ribbed', ribbed()), .9); LIGHT = colour('lightstrip', (255, 236, 190), glow=3.); DARK = colour('dark', (40, 40, 40)); STEEL = colour('steel', (150, 153, 155), .6); [twin(m) for m in (CONC, CONC2, CREAM, RIBBED, PANEL, FOLD)]; WHITE = colour('white_paint', (226, 226, 220), .8, 4); ROOF = [colour('roof_a', (118, 118, 116)), colour('roof_b', (150, 150, 148)), colour('roof_c', (104, 84, 76))]
     land(); walls(); decks(); covered(); holes(); edges(); guard(); lines(); lamps(); gantries(); overhead(); bends(); town()
-    np.save(DATA / 'lamps.npy', np.array(LAMPS)); painted(); import routes; E = routes.make(sys.modules[__name__]); lap('routes')
+    np.save(DATA / 'lamps.npy', np.array(LAMPS)); painted(); import routes; E = routes.make(sys.modules[__name__]); os.environ.get('ORIGINAL') and pits(); lap('routes')
     with ThreadPoolExecutor(6) as ex: [None for _ in ex.map(lambda n: len(a.packed(n)), list(a.TEX))]
     lap('pictures packed'); a.write(OUTD / f'{ID}.kn5')
     for stem, e in E.items(): a.write(OUTD / f'start_{stem}.kn5', e); a.ini(OUTD / f'models_{stem}.ini', [(f'MODEL_{i}', dict(FILE=f, POSITION='0,0,0', ROTATION='0,0,0')) for i, f in enumerate((f'{ID}.kn5', f'start_{stem}.kn5'))])

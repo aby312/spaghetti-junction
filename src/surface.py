@@ -4,7 +4,7 @@ import os,sys,re,pickle; sys.path.insert(0,os.path.dirname(os.path.abspath(__fil
 from pathlib import Path
 from scipy.spatial import cKDTree
 sys.path.insert(0,'C:/Projects/scenic-drive-nz/src'); [sys.modules.pop(m,None) for m in ('paths',)]; import check_ac
-D=Path(__file__).parents[1]/'out/ac'; DATA=Path('C:/Data/spaghetti-nz'); 
+D=Path(__file__).parents[1]/('out/original' if os.environ.get('ORIGINAL') else 'out/ac'); DATA=Path('C:/Data/spaghetti-nz'); 
 def evo(d):
     """Solid faces of a finished EVO track folder: ground, walls."""
     from kspkg import message; import pathlib
@@ -17,7 +17,7 @@ def evo(d):
 
 
 if len(sys.argv)>1: GF,WF=evo(Path(sys.argv[1]))
-else: me=check_ac.read(D/'spaghetti_nz/spaghetti_nz.kn5')[4]; F=lambda pat:np.concatenate([(V[I][:,:,[0,2,1]]*(1,-1,1)).astype(float) for n,V,I,*_ in me if re.match(pat,n)]); GF,WF=F(r'\d+(ROAD|YARD|GRASS)'),F(r'\d+WALL')
+else: me=check_ac.read(D/'spaghetti_nz/spaghetti_nz.kn5')[4]; F=lambda pat:np.concatenate([(V[I][:,:,[0,2,1]]*(1,-1,1)).astype(float) for n,V,I,*_ in me if re.match(pat,n)]); GF,WF=F(r'\d+(ROAD|YARD|GRASS|PITS)'),F(r'\d+WALL')
 H=Hit(GF); W=solid_points(WF); W3=cKDTree(W); RR=pickle.load(open(DATA/'roads2.pkl','rb')); du,dv=.5,.25
 def strip(c,h,x,lo,hi):
     """c: points each .5 m; returns offsets, reached (no wall between the middle and the point), height over the plane"""

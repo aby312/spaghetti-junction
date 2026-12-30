@@ -33,7 +33,31 @@ sha = lambda b: hashlib.sha256(b).hexdigest()
 def private(b, name): return {w.group() for r in (WORDS, MORE) for w in r.finditer(b) if Path(name).suffix.lower() in TEXT or len(w.group()) > 5} | {w.group() for r in (WORDS, MORE) for w in r.finditer(name.encode())}
 
 
+READ_AC = READ[:READ.index('INSTALL')].replace('for Assetto Corsa EVO', 'for the original Assetto Corsa') + """INSTALL
+Unzip it into your Assetto Corsa folder, so that content\\tracks\\spaghetti_nz exists.
+
+LAYOUTS
+Freeroam: drive anywhere. Up to 24 cars.
+Grafton Drift: a 1 km drift loop. Up to 7 cars.
+
+KNOWN PROBLEMS
+Small bumps, and some walls poke into the lane edge. No pit stops in Freeroam. The turnarounds, sign positions and building fronts are made up.
+
+It's a game track, not a map.
+"""
+
+
+def original():
+    """python src/pack.py original -> SpaghettiJunctionNZ_AssettoCorsa.zip: out/original for other people, searched, packed, read back."""
+    T = Path(__file__).parents[1] / 'out/original' / ID; F = sorted(p for p in T.rglob('*') if p.is_file()); want = {f'content/tracks/{ID}/{p.relative_to(T).as_posix()}': p.read_bytes() for p in F}; want |= {'Spaghetti Junction - read me.txt': READ_AC.encode(), f'content/tracks/{ID}/credits.txt': CREDITS.encode()}
+    bad = [(n, w) for n, b in want.items() for w in [private(b, n)] if w]; print(len(F), 'files searched,', len(bad), 'with something private', bad[:9]); assert not bad; OUT.mkdir(parents=True, exist_ok=True); out = OUT / 'SpaghettiJunctionNZ_AssettoCorsa.zip'
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z: [z.writestr(n, b) for n, b in want.items()]
+    with zipfile.ZipFile(out) as z: assert {n: sha(z.read(n)) for n in z.namelist()} == {n: sha(b) for n, b in want.items()}, 'read back different'
+    print(f'{out}\n{len(want)} files, all read back the same; {out.stat().st_size} bytes; sha256 {sha(out.read_bytes())}')
+
+
 if __name__ == '__main__':
+    if 'original' in sys.argv: original(); sys.exit()
     t = time.time(); assert WORDS.search(b'C:/Users/' + os.environ['USERNAME'].encode()) and MORE.search(b'x/AppData/'), 'the search itself does not work'
     F = sorted(p for p in T.rglob('*') if p.is_file()); bad, want = [], {}
     for p in F: b = p.read_bytes(); n = p.relative_to(T).as_posix(); w = private(b, n); bad += [(n, w)] if w else []; want[n] = sha(b)
