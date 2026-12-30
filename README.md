@@ -14,3 +14,5 @@ How it works: `net.py` picks the roads off OpenStreetMap; `roads.py` finds the r
 Made up or by rule, not surveyed: turnarounds, piers, lamp posts, gantry places and layout, building fronts, kinds of tree, tunnel depth (as deep as the land above needs).
 
 Credits: LINZ, Auckland Council and Regional Software Holdings Limited, survey data and aerial photos, CC BY 4.0. (c) OpenStreetMap contributors, ODbL. Poly Haven, CC0.
+
+**State, 30 December 2026:** first full build, not driven in either game yet. `src/check.py` still lists small faults at lane edges. The mesh writer, materials and some textures come from another project of mine that is not public, so this does not build on another computer as it stands. A game track, not a map: do not judge the real roads by it.
