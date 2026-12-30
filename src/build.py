@@ -246,6 +246,21 @@ def decks():
     lap(f'{len(D)} decks')
 
 
+def holes():
+    """Road laid wherever a lane has no surface at all, tested every half metre on the finished faces: the joints of ground, decks and tunnels leave gaps where edges were moved. Not where it would hang over the lane of a road just below."""
+    import re; from hits import Hit
+    M = [V[I][:, :3].reshape(-1, 3, 3) for n, V, I, *_ in a.MESH if re.match(r'\d+(ROAD|YARD|GRASS)_', n)]; T = np.concatenate(M).astype(float)[:, :, [0, 2, 1]] * (1, -1, 1); H = Hit(T); tot = 0; places = []
+    for r_, r in enumerate(R):
+        n = len(r['c']); s = np.arange(0, n - 1 + 1e-6, .25); at = lambda v: np.interp(s, np.arange(n), v); c = np.c_[at(r['c'][:, 0]), at(r['c'][:, 1])]; m = np.c_[at(r['n'][:, 0]), at(r['n'][:, 1])]; h, x, w = at(r['h']), at(r['x']), at(seal(r)) / 2 + .35; o = np.arange(-9., 9.01, .3); P = np.concatenate([c[:, None] + m[:, None] * o[:, None], (h[:, None] + x[:, None] * o)[..., None]], 2); inn = np.abs(o) <= w[:, None]; q = P[inn]; no = np.isnan(H(q, -.35, .35))
+        if not no.any(): continue
+        low = within(q[no][:, :2], q[no][:, 2] - 2.2, .1, skip=np.full(int(no.sum()), r_), lanes=True, flat=1.7); k = np.zeros(len(q), bool); k[np.flatnonzero(no)[~low]] = True; g_ = np.zeros(inn.shape, 'u1'); g_[inn] = k
+        if g_.sum() < 2: continue
+        g_ = cv2.dilate(g_, np.ones((3, 3), 'u1')) & inn; A = P.copy(); A[..., 2] -= .012; i, j = np.nonzero(g_[:-1, :-1] & g_[1:, :-1] & g_[:-1, 1:] & g_[1:, 1:]); W_ = len(o); b = i * W_ + j; F = np.vstack([np.c_[b, b + 1, b + W_ + 1], np.c_[b, b + W_ + 1, b + W_]])
+        if not len(F): continue
+        u, inv = np.unique(F, return_inverse=True); V = A.reshape(-1, 3)[u]; put('patch', V, inv.reshape(-1, 3), V[:, :2] / 8, soil('tunnel_road', 'tunnel_road', 'road'), 'road', up=True); tot += len(b) * .15; places.append((r_, V[:, :2].mean(0).round().tolist(), round(len(b) * .15, 1)))
+    print('   holes closed on roads:', len(places), [p for p in sorted(places, key=lambda p: -p[2])[:12]]); lap(f'{tot:.0f} square metres of road laid over holes')
+
+
 def pick(d):
     """Stations of the roads that this deck carries."""
     x, y = np.round(SC - d['o']).astype(int).T; H, W = d['m'].shape; k = (x >= 0) & (y >= 0) & (x < W) & (y < H) & (SL == 1); k[k] &= d['m'][y[k], x[k]]; i = np.flatnonzero(k); return i[np.abs(deck(d, SC[i]) - SH[i]) < .5]
@@ -541,7 +556,7 @@ def trees(P):
 
 if __name__ == '__main__':
     import shutil; [shutil.rmtree(OUTD / q, ignore_errors=True) for q in ('ai', 'data', 'ui', 'freeroam', 'grafton')]; [(OUTD / q).unlink(missing_ok=True) for q in ('models.ini', 'map.png')]; OUTD.mkdir(parents=True, exist_ok=True); CONC = a.plain('concrete', a.tex('concrete', aged((140, 137, 129), 3)), .9); PANEL = a.plain('panel', a.tex('panel', aged((134, 132, 126), 5, .15, 4)), .9); FOLD = a.plain('folded', a.tex('folded', folded()), .9); CONC2 = colour('concrete_dark', (128, 125, 118)); CONC3 = colour('concrete_pale', (196, 194, 188)); CREAM = colour('cream', (206, 192, 156)); RIBBED = a.plain('ribbed', a.tex('ribbed', ribbed()), .9); LIGHT = colour('lightstrip', (255, 236, 190), glow=3.); DARK = colour('dark', (40, 40, 40)); STEEL = colour('steel', (150, 153, 155), .6); [twin(m) for m in (CONC, CONC2, CREAM, RIBBED, PANEL, FOLD)]; WHITE = colour('white_paint', (226, 226, 220), .8, 4); ROOF = [colour('roof_a', (118, 118, 116)), colour('roof_b', (150, 150, 148)), colour('roof_c', (104, 84, 76))]
-    land(); walls(); decks(); covered(); edges(); lines(); lamps(); gantries(); overhead(); bends(); town()
+    land(); walls(); decks(); covered(); holes(); edges(); lines(); lamps(); gantries(); overhead(); bends(); town()
     np.save(DATA / 'lamps.npy', np.array(LAMPS)); painted(); import routes; E = routes.make(sys.modules[__name__]); lap('routes')
     with ThreadPoolExecutor(6) as ex: [None for _ in ex.map(lambda n: len(a.packed(n)), list(a.TEX))]
     lap('pictures packed'); a.write(OUTD / f'{ID}.kn5')
