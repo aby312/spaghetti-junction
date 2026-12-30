@@ -14,6 +14,7 @@ t0 = time.time(); say = lambda *a: print(f'{time.time() - t0:4.0f} s', *a, flush
 
 
 PADS = [((1343., 628.), 15.5), ((1059., 462.5), 8.5)]  # paved ground wider than the roads through it, for the drift loop: Stanley Street at Alten Road (the hairpin), and the inside of the corner from Grafton Road into the Port ramp (made up)
+NUDGE = [(48, 170., 250., .9)]                      # road, from, to metres, metres to the left: beside a bridge whose edge wall needs the room
 FOLLOW = [((1309., 655.), 14.)]                  # Alten Road, where its two one-way halves part
 LOT = lambda u, v: (1108. + .7071 * u - .7071 * v, 394. + .7071 * u + .7071 * v)      # the car park between Stanley Street and the motorway: metres along it (north-east), and towards the motorway
 PITS = [(1196.5, 457.), (1190., 455.5), LOT(94, -5), LOT(86, -3.5), LOT(76, -.5), LOT(66, .5), LOT(54, 1.), LOT(42, 1.5), LOT(32, 3.), LOT(8, 3.), LOT(1.5, 1.), LOT(-1, -4.5), LOT(1.5, -10), LOT(8, -12), LOT(28, -12), LOT(34, -15), LOT(35.5, -21), LOT(33, -28), (1151., 386.)]      # the pit lane, both layouts
@@ -79,6 +80,7 @@ def apart(R, N, need=1.5, most=1.7):
         for a, b in zip(at, at[1:]):
             q = s[a:b]; g = np.where(q > 0, maximum_filter1d(q, 9), -maximum_filter1d(-q, 9)) if (q > 0).any() != (q < 0).any() else q; g = maximum_filter1d(q.clip(0), 9) - maximum_filter1d((-q).clip(0), 9); move[a:b] = np.clip(move[a:b] + G1(g, 5., mode='nearest'), -most, most)
     for a, b in zip(at, at[1:]): f = np.minimum(np.arange(b - a), np.arange(b - a)[::-1]) / 12.; move[a:b] *= np.clip(f, 0, 1)            # roads still meet at their ends
+    for i, u0, u1, by in NUDGE: k = np.arange(at[i + 1] - at[i]) * STEP; move[at[i]:at[i + 1]] += by * np.clip(np.minimum(k - u0 + 40, u1 + 40 - k) / 40, 0, 1)
     for r, a, b in zip(R, at, at[1:]): r['c'] = r['c'] + r['n'] * move[a:b, None]
     say(f'roads moved apart: {(np.abs(move) > .1).sum() * STEP / 1e3:.1f} km of road by more than 10 cm, most {np.abs(move).max():.2f} m')
 
