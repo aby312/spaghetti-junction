@@ -264,6 +264,11 @@ def holes():
     print('   points in short dips filled:', pits); print('   holes closed on roads:', len(places), [p for p in sorted(places, key=lambda p: -p[2])[:12]]); lap(f'{tot:.0f} square metres of road laid over holes')
 
 
+def solid():
+    """Points all over the walls that a car can hit. The slopes of the land count from 60 cm up only (they are given 40 cm lower): at a bridge's end they run on just under the road."""
+    import re; from hits import solid_points; F = lambda pat: solid_points(np.concatenate([V[I][:, :3].reshape(-1, 3, 3) for n, V, I, *_ in a.MESH if re.match(pat, n)]).astype(float)[:, :, [0, 2, 1]] * (1, -1, 1)); return np.vstack([F(r'\d+WALL_(?!bank)'), F(r'\d+WALL_bank') - (0, 0, .4)])
+
+
 def guard():
     """A barrier wherever a car could leave the seal and fall: beside a drop with nothing in the way, where the barriers of ground, decks and tunnels leave a gap between them."""
     import re; from hits import Hit, open_edges, solid_points
@@ -374,12 +379,12 @@ def lines():
 
 def lamps():
     """Single-arm lamp posts every 45 m on the left (as in the films; places by rule)."""
-    n = 0; P = []
+    n = 0; P = []; guarded = cKDTree(solid()[:, :2]); bare = lambda p, z, own: guarded.query(p)[0] > 1.2 and within(p[None], np.array([z]), 2., skip=np.array([own]), flat=2.)[0]           # where two roads part, in front of the wall: a car hit one at the first split
     for r_, r in enumerate(R):
         for k in range(12, len(r['c']) - 5, 23):
             if N[r['own'][k]]['kind'] != 'motorway' or r['lev'][k] < 0: continue
             o = r['w'][k] / 2 + .75; p = r['c'][k] + r['n'][k] * o; z = r['h'][k] + r['x'][k] * o
-            if within(p[None], np.array([z]), .6, lanes=True, flat=14., only=np.abs(SH - z) > 1.5)[0] or within(p[None], np.array([z]), .7, flat=3.)[0] or within(p[None], np.array([ground(p[None])[0]]), .7, flat=6.)[0] or (len(P) and min(np.hypot(*(np.array(P) - p).T)) < 25) or top(p[None], np.array([z]))[0] < z - 3.: continue          # nothing to stand on beside a viaduct
+            if within(p[None], np.array([z]), .6, lanes=True, flat=14., only=np.abs(SH - z) > 1.5)[0] or within(p[None], np.array([z]), .7, flat=3.)[0] or within(p[None], np.array([ground(p[None])[0]]), .7, flat=6.)[0] or (len(P) and min(np.hypot(*(np.array(P) - p).T)) < 25) or top(p[None], np.array([z]))[0] < z - 3. or bare(p, z, r_): continue          # nothing to stand on beside a viaduct
             P.append(p); z = top(p[None], np.array([z]))[0]; q = np.array([[0, -.2], [0, 11.6]]); w = np.linspace(0, 2 * np.pi, 6); c = np.c_[np.cos(w), np.sin(w)]; A = np.stack([np.c_[p + c * .11, np.full(6, z - .4)], np.c_[p + c * .06, np.full(6, z + 11.5)]], 1); put('pole', A.reshape(-1, 3), rows(A), np.zeros((12, 2)), STEEL, 'wall'); d = -r['n'][k]; t = r['t'][k]; e = lambda s, u, y: np.r_[p + d * s + t * u, z + y]
             for a0, a1, u, y0, y1, m in ((0, 2.6, .05, 11.4, 11.9, STEEL), (2.3, 3.1, .14, 11.8, 11.95, STEEL)): B = np.array([e(a0, -u, y0), e(a0, u, y0), e(a1, u, y1), e(a1, -u, y1)]); put('arm', B, [[0, 1, 2], [0, 2, 3], [0, 2, 1], [0, 3, 2]], np.zeros((4, 2)), m)
             n += 1
@@ -388,7 +393,7 @@ def lamps():
         for k in range(8, len(r['c']) - 5, 23):
             if N[r['own'][k]]['kind'] != 'motorway' or r['lev'][k] != 0: continue
             p = r['c'][k] - r['n'][k] * (r['w'][k] / 2 + .6); z = r['h'][k] - r['x'][k] * (r['w'][k] / 2 + .6); d, j = TREE.query(p, 12); f = (d < 16) & ((ST[j] @ r['t'][k]) < -.8) & (np.abs(SH[j] - z) < 2.5) & (np.abs(((p - SC[j]) * SN[j]).sum(1)) - SW[j] / 2 < 2.6)
-            if not f.any() or within(p[None], np.array([z]), .6, lanes=True, flat=14., only=np.abs(SH - z) > 1.5)[0] or within(p[None], np.array([z]), .25, lanes=True, flat=3.)[0] or (len(P) and min(np.hypot(*(np.array(P) - p).T)) < 30): continue
+            if not f.any() or within(p[None], np.array([z]), .6, lanes=True, flat=14., only=np.abs(SH - z) > 1.5)[0] or within(p[None], np.array([z]), .25, lanes=True, flat=3.)[0] or (len(P) and min(np.hypot(*(np.array(P) - p).T)) < 30) or bare(p, z, r_): continue
             P.append(p); w = np.linspace(0, 2 * np.pi, 6); c = np.c_[np.cos(w), np.sin(w)]; A = np.stack([np.c_[p + c * .12, np.full(6, z - .5)], np.c_[p + c * .06, np.full(6, z + 12.)]], 1); put('pole', A.reshape(-1, 3), rows(A), np.zeros((12, 2)), STEEL, 'wall'); t = r['t'][k]
             for d in (r['n'][k], -r['n'][k]):
                 e = lambda s, u, y: np.r_[p + d * s + t * u, z + y]
