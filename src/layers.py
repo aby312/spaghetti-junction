@@ -14,6 +14,7 @@ t0 = time.time(); say = lambda *a: print(f'{time.time() - t0:4.0f} s', *a, flush
 
 
 PADS = [((1343., 628.), 15.5), ((1059., 462.5), 8.5)]  # paved ground wider than the roads through it, for the drift loop: Stanley Street at Alten Road (the hairpin), and the inside of the corner from Grafton Road into the Port ramp (made up)
+FOLLOW = [((1309., 655.), 14.)]                  # Alten Road, where its two one-way halves part
 LOT = lambda u, v: (1108. + .7071 * u - .7071 * v, 394. + .7071 * u + .7071 * v)      # the car park between Stanley Street and the motorway: metres along it (north-east), and towards the motorway
 PITS = [(1196.5, 457.), (1190., 455.5), LOT(94, -5), LOT(86, -3.5), LOT(76, -.5), LOT(66, .5), LOT(54, 1.), LOT(42, 1.5), LOT(32, 3.), LOT(8, 3.), LOT(1.5, 1.), LOT(-1, -4.5), LOT(1.5, -10), LOT(8, -12), LOT(28, -12), LOT(34, -15), LOT(35.5, -21), LOT(33, -28), (1151., 386.)]      # the pit lane, both layouts
 PADS += [(LOT(u, -4.5), 10.5) for u in (6, 13, 20, 27, 32)] + [(tuple(p), 2.9) for a, b in list(zip(PITS, PITS[1:]))[1:8] + list(zip(PITS, PITS[1:]))[13:18] for p in np.linspace(a, b, 5)]
@@ -77,6 +78,9 @@ def tidy(D, G, road, R):
 
 def main():
     R = pickle.load(open(DATA / 'roads.pkl', 'rb')); N = pickle.load(open(DATA / 'net.pkl', 'rb')); G0 = dem(); P = np.load(DATA / 'points.npz'); say('read')
+    for (px, py), pr in FOLLOW:                     # streets whose own heights disagree where they meet: there they take the surveyed ground's
+        gs = gaussian_filter(G0, 2.)
+        for r in R: d = np.hypot(*(r['c'] - (px, py)).T); f = np.clip((pr + 10 - d) / 10, 0, 1); f = f * f * (3 - 2 * f); near = np.abs(look(gs, r['c']) - r['h']) < 2; f *= near; q = [look(gs, r['c'] + r['n'] * s * 3.) for s in (-1, 1)]; r['h'] = r['h'] * (1 - f) + look(gs, r['c']) * f; r['x'] = r['x'] * (1 - f) + np.clip((q[1] - q[0]) / 6, -.07, .07) * f
     for r in R:                                     # what lies on the ground, what stands clear of it, what is covered
         g = look(G0, r['c']); tun = np.array([N[o]['tunnel'] for o in r['own']]); long = tun & (near_(tun, 101) > 100); n = len(g)
         if long.any():                              # Victoria Park Tunnel: no survey inside, so as deep as the land above needs, 7 % at most
@@ -92,6 +96,13 @@ def main():
         for o in (-.42, -.2, 0, .2, .42): p = r['c'] + r['n'] * (r['w'] * o)[:, None]; d, j = tree.query(p, 24, distance_upper_bound=14.); ok = np.isfinite(d); j = np.where(ok, j, 0); e = p[:, None] - c[j]; ok &= (np.abs((e * t[j]).sum(2)) < STEP) & (np.abs((e * n[j]).sum(2)) < w[j] / 2) & (h[j] - r['h'][:, None] > 4.6) & (h[j] - r['h'][:, None] < 9) & (l[j] == 0); hit += ok.any(1)
         k = (near_(hit > 0, 3) > 0) & (r['lev'] == 0) & (near_(r['lev'] == -1, 41) > 0); add += int(k.sum()); r['lev'][k] = -1
     say(add * STEP, 'm more of road under cover, below another road')
+    # a road that passes over another one is a bridge there, also where the land beside it is as high: one ground cannot hold both, and the seal hung down like a wall across the lower road
+    l = np.concatenate([r['lev'] for r in R]); add = 0
+    for r in R:
+        hit = np.zeros(len(r['h']), bool)
+        for o in (-.3, 0, .3): p = r['c'] + r['n'] * (r['w'] * o)[:, None]; d, j = tree.query(p, 30, distance_upper_bound=16.); ok = np.isfinite(d); j = np.where(ok, j, 0); e = p[:, None] - c[j]; dh = r['h'][:, None] - h[j]; hit |= (ok & (np.abs((e * t[j]).sum(2)) < STEP) & (np.abs((e * n[j]).sum(2)) < w[j] / 2 + 1.) & (dh > 2.5) & (dh < 20) & (l[j] == 0)).any(1)
+        k = (near_(hit, 5) > 0) & (r['lev'] == 0); add += int(k.sum()); r['lev'][k] = 1
+    say(add * STEP, 'm more of road on a deck, above another road')
     say('km on the ground, on decks, covered:', [round(sum((r['lev'] == l).sum() for r in R) * STEP / 1e3, 1) for l in (0, 1, -1)])
     # decks: laser cells and road cells, joined where they touch at the same height
     m = P['k'] == 17; p, z = P['p'][m].astype('f8'), P['z'][m].astype('f8'); q = np.round(p).astype(int); m = (q[:, 0] >= X0) & (q[:, 0] <= X1) & (q[:, 1] >= Y0) & (q[:, 1] <= Y1); q, z = q[m], z[m]; c = (q[:, 1] - Y0) * NX + q[:, 0] - X0; o = np.lexsort((z, c)); c, z = c[o], z[o]; b = np.r_[True, (np.diff(c) > 0) | (np.diff(z) > 1.2)]; gid = np.cumsum(b) - 1; cnt = np.bincount(gid); cell = c[b]; med = np.bincount(gid, z) / cnt; ok = (cnt >= 2) & (med - G0.ravel()[cell] > .8); A = [cell[ok]], [med[ok]], [np.full(ok.sum(), .01)]
