@@ -31,6 +31,16 @@ def look(g, p): return map_coordinates(g, [p[:, 1] - Y0, p[:, 0] - X0], order=1,
 
 
 def ribbon(r, sel, grow=0.):
+    """In stretches of 160 m: a long road can pass beside itself the other way, higher or lower."""
+    L = parts(r, sel, grow)
+    if not L: return np.zeros(0, int), np.zeros(0), np.zeros(0)
+    i, h, w = map(np.concatenate, zip(*L)); return i, h, w
+
+
+def parts(r, sel, grow=0.): sel = np.asarray(sel); k = np.arange(len(sel)); return [_ribbon(r, sel & (k >= a) & (k < a + 81), grow) for a in range(0, len(sel), 80) if sel[a:a + 81].any()]
+
+
+def _ribbon(r, sel, grow):
     """Lattice nodes inside the seal of the chosen stations of a road: node, height off the road's own plane, weight (falls to 0 at the edge)."""
     k = np.flatnonzero(sel)
     if not len(k): return np.zeros(0, int), np.zeros(0), np.zeros(0)
@@ -66,9 +76,9 @@ def main():
         idx = distance_transform_edt(~have, return_distances=False, return_indices=True); full = g[tuple(idx)]; soft = gaussian_filter(np.where(have, full, 0), 1.5) / np.maximum(gaussian_filter(have.astype(float), 1.5), 1e-6); a = np.clip(v / .4, 0, 1); full = np.where(have, a * full + (1 - a) * np.where(have, soft, full), full); D.append(dict(o=o, h=full.astype('f4'), m=mask, road=v > .015, twice=int(dup.sum())))
     say(len(D), 'decks of', round(sum(d['m'].sum() for d in D) / 1e4, 1), 'hectares; biggest', [int(d['m'].sum()) for d in D[:8]], 'cells doubled inside one deck:', sum(d['twice'] for d in D))
     # ground: the roads' own shape, eased into the land over 3 m past the seal
-    S, V, B, BH = np.zeros(NX * NY), np.zeros(NX * NY), np.zeros(NX * NY), np.zeros(NX * NY); rib = [ribbon(r, r['lev'] == 0, 1.5) for r in R]
-    for r, (i, h, w) in zip(R, rib):                # who is deepest inside its own seal owns the place; others are mixed in only where they agree with it, or two roads with a wall between them would become one slope
-        k = w * r['w'].mean() ** .25 > B[i]; BH[i[k]] = h[k]; B[i[k]] = (w * r['w'].mean() ** .25)[k]
+    S, V, B, BH = np.zeros(NX * NY), np.zeros(NX * NY), np.zeros(NX * NY), np.zeros(NX * NY); rib = [q for r in R for q in parts(r, r['lev'] == 0, 1.5)]              # stretch by stretch: a road can lie beside itself, and one stretch names a place only once
+    for i, h, w in rib:                # who is deepest inside its own seal owns the place; others are mixed in only where they agree with it, or two roads with a wall between them would become one slope
+        q = w * np.exp(-np.abs(h - G0.ravel()[i]) / .12) + 1e-9 * w; k = q > B[i]; BH[i[k]] = h[k]; B[i[k]] = q[k]                 # and the measured ground says which of two is right
     for i, h, w in rib: k = np.abs(h - BH[i]) < .45; np.add.at(S, i[k], (h * w)[k]); np.add.at(V, i[k], w[k])
     m = V > 0; road = m.reshape(NY, NX); RH = np.where(m, S / np.maximum(V, 1e-9), 0).reshape(NY, NX); dist, idx = distance_transform_edt(~road, return_indices=True); near = dist < 6; diff = (RH - G0)[idx[0], idx[1]]; f = np.clip(1 - dist / 3, 0, 1); f = f * f * (3 - 2 * f); small = np.abs(diff) < .6; G = np.where(road, RH, np.where(near & small, G0 + diff * f, G0)).astype('f4'); say('ground: roads moved it by', round(float(np.abs((RH - G0)[road]).mean()) * 100, 1), 'cm on average')
     for d in D:                                     # a deck comes in to land at the ground's own height

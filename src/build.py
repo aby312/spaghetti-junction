@@ -154,7 +154,7 @@ def decks():
         thick = depth(p, z); air = z - ground(p) > .9; under = T[air[T].all(1)]                        # underside
         if len(under): i, inv = np.unique(under, return_inverse=True); W_ = V[i] - np.c_[0 * z[i], 0 * z[i], thick[i]]; f = inv.reshape(-1, 3); q = ax(W_); m = np.cross(q[f[:, 1]] - q[f[:, 0]], q[f[:, 2]] - q[f[:, 0]])[:, 1] > 0; f[m] = f[m][:, ::-1]; a.solid('under', q, W_[:, :2] / 6, [(CONC2, f)], None)
         for p, hole in E:                                                          # parapets, not where the deck meets the ground
-            z = G1(deck(d, p - 0 * p), 3., mode='wrap'); fall = z - ground(p); th = G1(depth(p, z), 4., mode='wrap'); t = np.roll(p, -1, 0) - np.roll(p, 1, 0); t /= np.hypot(*t.T)[:, None]; inn = p + np.c_[-t[:, 1], t[:, 0]] * 1.6; free = ~within(p - np.c_[-t[:, 1], t[:, 0]] * 1.2, z, 0., flat=.7); ok = (fall > .75) & free & ~inlane(p, z); c = np.r_[np.arange(len(p)), 0]; ok_ = ok[c]
+            z0 = deck(d, p); z = G1(z0, 3., mode='wrap'); fall = z - ground(p); th = G1(depth(p, z), 4., mode='wrap'); t = np.roll(p, -1, 0) - np.roll(p, 1, 0); t /= np.hypot(*t.T)[:, None]; inn = p + np.c_[-t[:, 1], t[:, 0]] * 1.6; free = ~within(p - np.c_[-t[:, 1], t[:, 0]] * 1.2, z, 0., flat=.7); ok = (fall > .75) & free & ~inlane(p, z) & ~inlane(p, z0) & ~inlane(p, z0 - 1.6); c = np.r_[np.arange(len(p)), 0]; ok_ = ok[c]
             for q in runs(ok_): q = c[q]; L = np.c_[p[q], z[q]]; sweep('parapet', L, [(0., -.3), (0., 1.05)] + RAIL[1:] + [(.42, -.25)], CONC, 'wall'); t_ = th[q]; B = np.stack([np.c_[p[q], z[q] - .28], np.c_[p[q], z[q] - t_ - .02]], 1); put('fascia', B.reshape(-1, 3), np.vstack([rows(B), rows(B)[:, ::-1]]), np.stack([np.repeat(np.arange(len(q))[:, None] * .4, 2, 1), np.repeat([[0, .35]], len(q), 0)], -1).reshape(-1, 2), CONC2)
         piers(d, own)
     lap(f'{len(D)} decks')
@@ -325,7 +325,7 @@ def trees(P):
     for d in D: xy = np.round(P[:, :2] - d['o']).astype(int); H, W = d['m'].shape; k = (xy[:, 0] >= 0) & (xy[:, 1] >= 0) & (xy[:, 0] < W) & (xy[:, 1] < H); k[k] &= d['m'][xy[k, 1], xy[k, 0]]; bad |= k
     P, z = P[~bad], z[~bad]; B = {}
     for (x, y, h), g_ in zip(P, z):
-        s = str(rng.choice(kinds['low' if h < 4 else 'mid' if h < 10 else 'high'], p=None)); m, w = a.CARD(s, np.ones(3) * 1.0, S[s]); f = (h * 1.05) / w; w2 = w * f * rng.uniform(.9, 1.15) / 2; t = rng.uniform(0, np.pi); c = (int(x // 120), int(y // 120)); Q = []
+        q = kinds['low' if h < 4 else 'mid' if h < 10 else 'high']; s = q[int(rng.integers(len(q)))]; m, w = a.CARD(s, np.ones(3) * 1.0, S[s]); f = (h * 1.05) / w; w2 = w * f * rng.uniform(.9, 1.15) / 2; t = rng.uniform(0, np.pi); c = (int(x // 120), int(y // 120)); Q = []
         for q in (t, t + np.pi / 2): u = np.array([np.cos(q), np.sin(q)]) * w2; Q += [[x - u[0], y - u[1], g_ - .1], [x + u[0], y + u[1], g_ - .1], [x + u[0], y + u[1], g_ + w * f], [x - u[0], y - u[1], g_ + w * f]]
         B.setdefault((c, m), []).append(np.array(Q))
     for (c, m), L in B.items():
