@@ -54,6 +54,16 @@ def choose(W):
     return [W[i] for i in sorted(keep)], stuck, G
 
 
+def turnarounds(N):
+    """Made up, not real: where a motorway leaves the map its two carriageways are joined by a loop to the right, so nobody has to stop. The way back runs where the real other carriageway is."""
+    g = graph(N); P = {n: p for w in N for n, p in ((w['n'][0], w['p'][0]), (w['n'][-1], w['p'][-1]))}; I = [n for n in g if g.in_degree(n) == 0]; out = []; u = lambda a: a / np.hypot(*a)
+    for o in [n for n in g if g.out_degree(n) == 0]:
+        i = min(I, key=lambda n: np.hypot(*(P[n] - P[o]))); a, b = next(w for w in N if w['n'][-1] == o), next(w for w in N if w['n'][0] == i); far = lambda q, e: q[np.argmax(np.hypot(*(q - e).T) > min(25, np.hypot(*(q[-1] - e)) - .1))]
+        d, e = u(P[o] - far(a['p'][::-1], P[o])), u(far(b['p'], P[i]) - P[i]); right = np.array([d[1], -d[0]]); f = max(0, (P[i] - P[o]) @ d) + 30; A = P[o] + d * f; k = f - (P[i] - P[o]) @ d; B = P[i] - e * k; sep = (B - A) @ right; R = max(sep / 2, 17.); C = (A + B) / 2 + d * (R + 14); t = np.radians(np.linspace(205, -25, 24)); ring = C + R * (np.cos(t)[:, None] * right + np.sin(t)[:, None] * d)
+        p = np.vstack([P[o] + d * np.linspace(0, f, 8)[:, None], ring, B + e * np.linspace(0, k, max(int(k / 10), 3))[:, None]]); out.append(dict(id=-len(out) - 1, kind='motorway_link', p=p, n=[o] + [f't{o}_{j}' for j in range(len(p) - 2)] + [i], one=True, lanes=2, layer=0, bridge=False, tunnel=False, name='Turnaround (made up)', ref='', to='', speed='50')); print('turnaround at', P[o].round().tolist(), round(float(np.hypot(*np.diff(p, axis=0).T).sum())), 'm, carriageways', round(float(sep), 1), 'm apart')
+    return N + out
+
+
 def picture(N, name, box=None, res=1.):
     P = np.vstack([w['p'] for w in N]); lo, hi = (P.min(0) - 60, P.max(0) + 60) if box is None else np.array(box, float).reshape(2, 2); s = ((hi - lo) / res).astype(int); im = np.full((s[1], s[0], 3), 250, 'u1')
     for w in sorted(N, key=lambda w: w['layer']):
@@ -63,7 +73,7 @@ def picture(N, name, box=None, res=1.):
 
 
 if __name__ == '__main__':
-    W = split(load()); N, stuck, G = choose(W); L = lambda w: np.hypot(*np.diff(w['p'], axis=0).T).sum()
+    W = split(load()); N, stuck, G = choose(W); N = turnarounds(N); L = lambda w: np.hypot(*np.diff(w['p'], axis=0).T).sum()
     g = graph(N); big = max(nx.strongly_connected_components(g), key=len); inside = [w for w in N if w['n'][0] in big and w['n'][-1] in big]; print(len(N), 'pieces', round(sum(map(L, N)) / 1e3, 1), 'km; can go round for ever on', round(sum(map(L, inside)) / 1e3, 1), 'km')
     for k in sorted({w['kind'] for w in N}): print(' ', k, round(sum(L(w) for w in N if w['kind'] == k) / 1e3, 2), 'km')
     P = {n: p for w in N for n, p in ((w['n'][0], w['p'][0]), (w['n'][-1], w['p'][-1]))}
