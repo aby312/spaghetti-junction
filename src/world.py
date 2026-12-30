@@ -90,14 +90,14 @@ def paint(x0, y0, w, h, res, d=None):
         if t.any(): v = 1 + .13 * soft(X, Y, 6., 5) + .09 * soft(X, Y, .5, 6); im = im * (1 - t) + np.stack([88 * v, 98 * v, 58 * v], -1) * t
     m = ribbons(x0, y0, n, res, (0,) if d is None else (0, 1), (lambda p: deck(d, p)) if d is not None else None, grow=.75)
     if m.any():                                            # new seal: dark, with the slow light and dark of the photo and the marks of traffic
-        g = im.mean(2); s = 2.5 / res; b = cv2.GaussianBlur(np.minimum(g, 110) * m, (0, 0), s) / np.maximum(cv2.GaussianBlur(m, (0, 0), s), 1e-3); f = (b / 66).clip(.88, 1.14); v = 63 * f * (1 + .035 * soft(X, Y, 1.7, 1) + .03 * soft(X, Y, .28, 2)) * worn(X, Y, res, d, m); road = np.stack([v * 1.0, v, v * .99], -1); im = im * (1 - m[..., None]) + road * m[..., None]
+        g = im.mean(2); s = 2.5 / res; b = cv2.GaussianBlur(np.minimum(g, 110) * m, (0, 0), s) / np.maximum(cv2.GaussianBlur(m, (0, 0), s), 1e-3); f = (b / 66).clip(.88, 1.14); v = 63 * f * (1 + .035 * soft(X, Y, 1.7, 1) + .03 * soft(X, Y, .28, 2)) ; f_, red = worn(X, Y, res, d, m); v = v * f_; road = np.stack([v * (1. + .20 * red), v * (1 - .08 * red), v * (.99 - .15 * red)], -1); im = im * (1 - m[..., None]) + road * m[..., None]
     return im.clip(0, 255).astype('u1')
 
 
 def worn(X, Y, res, d, m):
     """What traffic and road crews leave: an oily strip down the middle of a lane, wheel tracks, patches with tarred edges, seams between lanes, joints across decks, tar over cracks, black rubber on the turnarounds. Places are made up."""
     st = max(int(round(.5 / res)), 1); xs, ys = X[::st, ::st], Y[::st, ::st]; q = np.c_[xs.ravel(), ys.ravel()].astype(float); mm = m[::st, ::st].ravel() > 0; j = np.zeros(len(q), int)
-    if not mm.any(): return np.ones(X.shape, 'f4')
+    if not mm.any(): return np.ones(X.shape, 'f4'), np.zeros(X.shape, 'f4')
     dd, jj = TREE.query(q[mm], 10); lv = SL[jj]; bad = (np.abs(((q[mm][:, None] - SC[jj]) * SN[jj]).sum(2)) > SW[jj] / 2 + 1.) | ((lv != 0) if d is None else (np.abs(deck(d, SC[jj].reshape(-1, 2)).reshape(jj.shape) - SH[jj]) > 1.)); j[mm] = jj[np.arange(len(jj)), np.argmin(np.where(bad, 1e6, 0) - RANK[jj] * 10. + dd, 1)]; J = cv2.resize(j.reshape(xs.shape).astype('f4'), (X.shape[1], X.shape[0]), interpolation=cv2.INTER_NEAREST).astype(int)
     ex, ey = X - SC[J, 0], Y - SC[J, 1]; v = ex * SN[J, 0] + ey * SN[J, 1]; s = SI[J] * STEP + ex * ST[J, 0] + ey * ST[J, 1]; lw = SLW[J] / SLAN[J]; u = (v + SLW[J] / 2) / lw; inl = (u > 0) & (u < SLAN[J]); k = np.floor(u).astype(int); a = (u - k - .5) * lw; r = SR[J]
     h = lambda *w: (np.sin(sum(np.asarray(x) * c for x, c in zip(w, (12.9898, 78.233, 37.719)))) * 43758.5453) % 1.
@@ -105,7 +105,8 @@ def worn(X, Y, res, d, m):
     L = 9. + 22. * h(r, k, 5); c = np.floor(s / 47. + h(r, k)); p0 = (s / 47. + h(r, k) - c) * 47.; has = inl & (h(r, k, c) < .16); e = np.minimum(np.minimum(p0 - 4., 4. + L - p0), lw / 2 - .12 - np.abs(a)); f = np.where(has & (e > 0), f * (.80 + .34 * h(c, k, r)), f); f = np.where(has & (np.abs(e) < .07), f * .62, f)
     seam = inl & (np.abs(a - lw / 2 + .2) < .07) & (soft(X, Y, 9., 9) > -.1); f = np.where(seam, f * .84, f); cr = np.abs(soft(X, Y, 1.1, 11)) < .035; f = np.where(cr & (soft(X, Y, 14., 12) > 1.35), f * .74, f)
     if d is not None: f = np.where((s % 32.) < .16, f * .5, f); f = np.where(np.abs(s % 32. - .4) < .22, f * 1.18, f)
-    turn = TURNLAND[np.round(Y - Y0).astype(int).clip(0, NY - 1), np.round(X - X0).astype(int).clip(0, NX - 1)]; tr = np.clip(cv2.remap(np.tile(noise(13), (2, 2)), ((v / .055 + 3 * np.sin(s / 17.)) % 512).astype('f4'), ((s / 9.) % 512).astype('f4'), cv2.INTER_LINEAR) - .8, 0, 1.3); return (f * (1 - .40 * tr * turn)).astype('f4').clip(.4, 1.4)
+    turn = TURNLAND[np.round(Y - Y0).astype(int).clip(0, NY - 1), np.round(X - X0).astype(int).clip(0, NX - 1)]; tr = np.clip(cv2.remap(np.tile(noise(13), (2, 2)), ((v / .055 + 3 * np.sin(s / 17.)) % 512).astype('f4'), ((s / 9.) % 512).astype('f4'), cv2.INTER_LINEAR) - .8, 0, 1.3)
+    out = np.abs(v) - SLW[J] / 2 - .12; stretch = h(r, np.floor(s / 260.), 9) < .62; red = np.clip(out / .15, 0, 1) * SKIND[J] * stretch * (d is None) * (turn < .5); return (f * (1 - .40 * tr * turn)).astype('f4').clip(.4, 1.4), red.astype('f4')        # red-brown shoulders on much of the motorway (films)
 
 
 def _over(c, a, b, q):

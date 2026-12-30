@@ -134,6 +134,27 @@ def land():
     lap(f'ground in {len(jobs)} tiles')
 
 
+def aged(rgb, seed, streak=.11, joint=0):
+    """Concrete that has stood in the rain: slow light and dark, runs from the top, pores, upright joints every `joint` of the picture."""
+    r = np.random.default_rng(seed); nz = lambda sx, sy: (lambda q: q / q.std())(cv2.GaussianBlur(np.tile(r.normal(size=(512, 512)).astype('f4'), (3, 3)), (0, 0), sigmaX=sx, sigmaY=sy)[512:1024, 512:1024]); t = 1 + .05 * nz(40, 40) + .03 * nz(6, 6) + .03 * nz(1, 1) - streak * np.clip(nz(5, 70) - .6, 0, 2.2) - .13 * (nz(1.6, 1.6) > 2.7)
+    if joint: x = np.arange(512); t = t * np.where((x % (512 // joint)) < 4, .55, 1.)[None] * (1 + .05 * (r.random(joint)[x * joint // 512] - .5))[None]
+    return (np.array(rgb, 'f4') * np.clip(t, .35, 1.4)[..., None] * (1 - .02 * np.clip(nz(30, 30), 0, 2)[..., None] * (0, 0, 1))).clip(0, 255).astype('u1')
+
+
+def folded():
+    """Pale grey panels folded into light and dark wedges, as beside the ramps of Victoria Park Tunnel (docs/films.md): four panels to the picture."""
+    y, x = np.mgrid[:512, :512] / 512.; k = np.floor(x * 4).astype(int); u = x * 4 - k; edge = np.where(k % 2 == 0, .30 + .35 * y, .62 - .35 * y); t = np.where(u < edge, 1.04, .80); t = np.where(np.abs(u - edge) < .012, .95, t) * np.where(u < .012, .62, 1.); return (aged((176, 176, 172), 8, .04).astype('f4') * t[..., None]).clip(0, 255).astype('u1')
+
+
+def approach(p):
+    """Beside the open ramps of the long tunnel."""
+    out = np.zeros(len(p), bool)
+    for r in R:
+        for q in runs(r['lev'] == -1, 180):
+            for e in (q[0], q[-1]): out |= np.hypot(*(p - r['c'][e]).T) < 330.
+    return out
+
+
 def walls():
     """Retaining walls along the edge of the road, upright, ribs straight, with a coping on top."""
     tot = 0.
@@ -142,10 +163,10 @@ def walls():
         if not w.any(): continue
         r = 0 if w.all() else int(np.flatnonzero(~w)[0]); i = np.roll(np.arange(len(w)), -r); i = np.r_[i, i[0]]; s = np.r_[0, np.cumsum(np.hypot(*np.diff(o['p'][i], axis=0).T))]
         for k in runs(w[i], 2):
-            k = np.arange(max(k[0] - 1, 0), min(k[-1] + 2, len(i))); j = i[k]; lo, hi = np.minimum(o['zr'][j], o['zo'][j]) - .35, np.maximum(o['zr'][j], o['zo'][j]) + .02; p = o['p'][j]; inward = np.median(o['zo'][j] - o['zr'][j]) > 0; B = np.stack([np.c_[p, lo], np.c_[p, hi]], 1); F = rows(B); F = F if inward else F[:, ::-1]; q3 = ax(B.reshape(-1, 3)); nn = np.cross(q3[F[:, 1]] - q3[F[:, 0]], q3[F[:, 2]] - q3[F[:, 0]]).sum(0) if 0 else None
+            k = np.arange(max(k[0] - 1, 0), min(k[-1] + 2, len(i))); j = i[k]; lo, hi = np.minimum(o['zr'][j], o['zo'][j]) - .35, np.maximum(o['zr'][j], o['zo'][j]) + .02; p = o['p'][j]; inward = np.median(o['zo'][j] - o['zr'][j]) > 0; far_ = approach(p).mean() > .5 and inward; B = np.stack([np.c_[p, lo], np.c_[p, hi]], 1); F = rows(B); F = F if inward else F[:, ::-1]; q3 = ax(B.reshape(-1, 3)); nn = np.cross(q3[F[:, 1]] - q3[F[:, 0]], q3[F[:, 2]] - q3[F[:, 0]]).sum(0) if 0 else None
             f0 = np.cross(B.reshape(-1, 3)[F[:, 1]] - B.reshape(-1, 3)[F[:, 0]], B.reshape(-1, 3)[F[:, 2]] - B.reshape(-1, 3)[F[:, 0]]); want_ = o['n'][j][np.minimum(F.min(1) // 2, len(j) - 1)] * (1 if inward else -1)
             if (f0[:, :2] * want_).sum() < 0: F = F[:, ::-1]
-            put('retaining', B.reshape(-1, 3), F, np.stack([np.repeat(s[k][:, None] / 3.2, 2, 1), -np.stack([lo, hi], 1) / 3.2], -1).reshape(-1, 2), RIBBED, 'wall'); q = np.c_[p, hi]
+            put('retaining', B.reshape(-1, 3), F, np.stack([np.repeat(s[k][:, None] / (9.6 if far_ else 7.), 2, 1), -np.stack([lo - hi, hi - hi], 1) / (hi - lo).max() if far_ else -np.stack([lo, hi], 1) / 7.], -1).reshape(-1, 2), FOLD if far_ else PANEL, 'wall'); q = np.c_[p, hi]
             if inward: sweep('coping', q, [(-.22, -.3), (-.22, .16), (.22, .16), (.22, -.3)], CONC, 'wall')
             tot += s[k[-1]] - s[k[0]]
     lap(f'{tot / 1e3:.1f} km of retaining wall')
@@ -206,7 +227,11 @@ def decks():
                 r_ = 0 if v.all() or not v.any() else int(np.flatnonzero(~v)[0]); i_ = np.roll(np.arange(len(p)), -r_); i_ = np.r_[i_, i_[0]]
                 for q in runs(v[i_]):
                     q = i_[q]; L = np.c_[p[q], z[q]]
-                    if what: sweep('parapet', L, [(0., -.3), (0., 1.05)] + RAIL[1:] + [(.42, -.25)], CONC, 'wall'); continue
+                    if what:
+                        if not big_[q].mean() > .5: sweep('parapet', L, [(0., -.3), (0., 1.05)] + RAIL[1:] + [(.42, -.25)], CONC, 'wall'); continue
+                        sweep('parapet', L, [(0., -.3), (0., .72), (.26, .72), (.31, .3), (.40, 0.), (.40, -.25)], CONC, 'wall'); sweep('steelrail', L, [(.05, .92), (.05, 1.08), (.19, 1.08), (.19, .92), (.05, .92)], STEEL, 'wall')
+                        for e in range(1, len(q) - 1, 2): box(np.r_[L[e, :2] + nl[q[e]] * .12, L[e, 2] + .68], np.r_[L[e, :2] + nl[q[e]] * .12, L[e, 2] + .95], .09, STEEL)
+                        continue
                     B = np.stack([np.c_[p[q] + nl[q] * .05, z[q] + .02], np.c_[p[q] + nl[q] * .05, z[q] - th[q] - .02]], 1); F = rows(B); put('fascia', B.reshape(-1, 3), np.vstack([F, F[:, ::-1]]), np.stack([np.repeat(np.arange(len(q))[:, None] * .4, 2, 1), np.repeat([[0, .35]], len(q), 0)], -1).reshape(-1, 2), CONC2)
         piers(d, own)
     lap(f'{len(D)} decks')
@@ -242,7 +267,7 @@ def covered():
             for sd in (1, -1):
                 e = c + n * (sd * w)[:, None]; z = h + x * sd * w; ok = (lev == -1) & ~within(e, z, -.3, skip=np.full(len(e), r_), flat=1.2) & ~within(e, z, .15, skip=np.full(len(e), r_), lanes=True, flat=1.2)
                 for k in runs(ok):
-                    prof = [(0., 0.), (-.25 * sd, .3), (-.1 * sd, 1.)]; sweep('kerbwall', np.c_[e[k], z[k]], prof if sd < 0 else prof[::-1], CONC2, 'wall'); B = np.stack([np.c_[e[k], z[k] + .9], np.c_[e[k], z[k] + top_[k]]], 1); f = rows(B); put('tunnelwall', B.reshape(-1, 3), f if sd < 0 else f[:, ::-1], np.stack([np.repeat(s[k][:, None] / 4, 2, 1), np.repeat([[1., 0.]], len(k), 0)], -1).reshape(-1, 2), CREAM, 'wall'); m = n[k] * -sd; B = np.stack([np.c_[e[k] + m * .06, z[k] + top_[k] - 1.05], np.c_[e[k] + m * .06, z[k] + top_[k] - .85]], 1); put('lightstrip', B.reshape(-1, 3), f if sd < 0 else f[:, ::-1], np.zeros((len(k) * 2, 2)), LIGHT)
+                    prof = [(0., 0.), (-.25 * sd, .3), (-.1 * sd, 1.)]; sweep('kerbwall', np.c_[e[k], z[k]], prof if sd < 0 else prof[::-1], CONC2, 'wall'); B = np.stack([np.c_[e[k], z[k] + .9], np.c_[e[k], z[k] + top_[k]]], 1); f = rows(B); put('tunnelwall', B.reshape(-1, 3), f if sd < 0 else f[:, ::-1], np.stack([np.repeat(s[k][:, None] / 4, 2, 1), np.repeat([[1., 0.]], len(k), 0)], -1).reshape(-1, 2), CREAM if len(inn) > 100 else PANEL, 'wall'); m = n[k] * -sd; B = np.stack([np.c_[e[k] + m * .06, z[k] + top_[k] - 1.05], np.c_[e[k] + m * .06, z[k] + top_[k] - .85]], 1); put('lightstrip', B.reshape(-1, 3), f if sd < 0 else f[:, ::-1], np.zeros((len(k) * 2, 2)), LIGHT)
             B = np.stack([np.c_[c + n * w[:, None], h + x * w + top_], np.c_[c - n * w[:, None], h - x * w + top_]], 1)[lev == -1]; f = rows(B); q3 = ax(B.reshape(-1, 3)); m = np.cross(q3[f[:, 1]] - q3[f[:, 0]], q3[f[:, 2]] - q3[f[:, 0]])[:, 1] > 0; f[m] = f[m][:, ::-1]; put('roof', B.reshape(-1, 3), f, B.reshape(-1, 3)[:, :2] / 5, DARK)
             for k in np.flatnonzero(lev == -1)[1:-1:3]:           # bright panels in the roof, every 6 m over every lane
                 for v in (-.45, .45): LAMPS.append([*(c[k] + n[k] * w[k] * v), h[k] + x[k] * w[k] * v + top_[k] - .5]); e = c[k] + n[k] * w[k] * v; z_ = h[k] + x[k] * w[k] * v + top_[k] - .12; t_ = r['t'][q[k]]; B = np.array([[*(e + t_ * a1 + n[k] * a2), z_] for a1, a2 in ((-1.1, -.22), (1.1, -.22), (1.1, .22), (-1.1, .22))]); put('lightpanel', B, [[0, 2, 1], [0, 3, 2]], np.zeros((4, 2)), LIGHT, shadow=False)
@@ -309,7 +334,18 @@ def lamps():
             P.append(p); z = top(p[None], np.array([z]))[0]; q = np.array([[0, -.2], [0, 11.6]]); w = np.linspace(0, 2 * np.pi, 6); c = np.c_[np.cos(w), np.sin(w)]; A = np.stack([np.c_[p + c * .11, np.full(6, z - .4)], np.c_[p + c * .06, np.full(6, z + 11.5)]], 1); put('pole', A.reshape(-1, 3), rows(A), np.zeros((12, 2)), STEEL, 'wall'); d = -r['n'][k]; t = r['t'][k]; e = lambda s, u, y: np.r_[p + d * s + t * u, z + y]
             for a0, a1, u, y0, y1, m in ((0, 2.6, .05, 11.4, 11.9, STEEL), (2.3, 3.1, .14, 11.8, 11.95, STEEL)): B = np.array([e(a0, -u, y0), e(a0, u, y0), e(a1, u, y1), e(a1, -u, y1)]); put('arm', B, [[0, 1, 2], [0, 2, 3], [0, 2, 1], [0, 3, 2]], np.zeros((4, 2)), m)
             n += 1
-    lap(f'{n} lamp posts')
+    n2 = 0
+    for r_, r in enumerate(R):                             # double-arm posts between opposite carriageways
+        for k in range(8, len(r['c']) - 5, 23):
+            if N[r['own'][k]]['kind'] != 'motorway' or r['lev'][k] != 0: continue
+            p = r['c'][k] - r['n'][k] * (r['w'][k] / 2 + .6); z = r['h'][k] - r['x'][k] * (r['w'][k] / 2 + .6); d, j = TREE.query(p, 12); f = (d < 16) & ((ST[j] @ r['t'][k]) < -.8) & (np.abs(SH[j] - z) < 2.5) & (np.abs(((p - SC[j]) * SN[j]).sum(1)) - SW[j] / 2 < 2.6)
+            if not f.any() or within(p[None], np.array([z]), .25, lanes=True, flat=3.)[0] or (len(P) and min(np.hypot(*(np.array(P) - p).T)) < 30): continue
+            P.append(p); w = np.linspace(0, 2 * np.pi, 6); c = np.c_[np.cos(w), np.sin(w)]; A = np.stack([np.c_[p + c * .12, np.full(6, z - .5)], np.c_[p + c * .06, np.full(6, z + 12.)]], 1); put('pole', A.reshape(-1, 3), rows(A), np.zeros((12, 2)), STEEL, 'wall'); t = r['t'][k]
+            for d in (r['n'][k], -r['n'][k]):
+                e = lambda s, u, y: np.r_[p + d * s + t * u, z + y]
+                for a0, a1, u, y0, y1 in ((0, 2.9, .05, 11.9, 12.4), (2.6, 3.5, .14, 12.3, 12.45)): B = np.array([e(a0, -u, y0), e(a0, u, y0), e(a1, u, y1), e(a1, -u, y1)]); put('arm', B, [[0, 1, 2], [0, 2, 3], [0, 2, 1], [0, 3, 2]], np.zeros((4, 2)), STEEL)
+            n2 += 1
+    lap(f'{n} lamp posts, {n2} with two arms in the median')
 
 
 def board(name, text, sub=''):
@@ -339,6 +375,51 @@ def gantries():
             L = np.linspace(0, 1, max(int(2 * wd / 1.4), 3)); [box(np.r_[E[0] + (E[1] - E[0]) * a0, z + (6.4 if i % 2 else 7.5)], np.r_[E[0] + (E[1] - E[0]) * a1, z + (7.5 if i % 2 else 6.4)], .07, STEEL) for i, (a0, a1) in enumerate(zip(L, L[1:]))]
             tx = w['to'].replace(';', '\n'); mt = seen.setdefault(tx, board(f'board_{len(seen)}', tx)); s = min(2.2, wd - .8); f = -t; B = np.array([np.r_[c + m * s * sd - t * .25, z + y] for sd, y in ((1, 5.9), (-1, 5.9), (-1, 8.1), (1, 8.1))]); put('board', B, [[0, 1, 2], [0, 2, 3]], [[0, 1], [1, 1], [1, 0], [0, 0]], mt); put('boardback', B + np.r_[t * .06, 0], [[0, 2, 1], [0, 3, 2]], np.zeros((4, 2)), DARK); n += 1
     lap(f'{n} gantries, {len(seen)} different boards')
+
+
+def sign(name, exit_, lines, only):
+    from PIL import Image, ImageDraw, ImageFont
+    f = lambda s: ImageFont.truetype('C:/Windows/Fonts/arialbd.ttf', s); im = Image.new('RGB', (512, 384), (0, 88, 52)); d = ImageDraw.Draw(im); W = (248, 248, 248); d.rectangle((0, 0, 511, 383), outline=W, width=8); d.text((256, 44), exit_, W, f(44), 'mm'); d.line((8, 80, 503, 80), W, 5); y = 232 if not only else 186; s = 74 if not only or len(lines) < 3 else 52
+    while max(d.textlength(t, f(s)) for t in lines) > 465: s -= 2
+    for i, t in enumerate(lines): d.text((256, y + (i - (len(lines) - 1) / 2) * (s + 12)), t, W, f(s), 'mm')
+    if only: d.rectangle((8, 292, 503, 375), (250, 196, 0)); d.text((190, 334), only, (0, 0, 0), f(46), 'mm'); d.polygon([(400, 304), (430, 304), (430, 334), (450, 334), (415, 366), (380, 334), (400, 334)], (0, 0, 0))
+    return a.plain(name, a.tex(name, np.array(im)), .6)
+
+
+GANTRY = [((-775, 1668), (.78, -.62), 'south', [('EXIT 424A', ['Fanshawe St'], 'EXIT ONLY'), ('EXIT 424B-C', ['16 East', 'Cook St', 'Port'], 'ONLY'), ('EXIT 424D', ['16 West', 'Helensville'], 'ONLY'), ('SH 1', ['1 South', 'Manukau', 'Hamilton'], '')]),
+          ('Newton', None, 'east', [('EXIT 5', ['Newton Rd'], 'EXIT 500 m'), ('EXIT 4A', ['1 North', 'Whangarei'], 'EXIT 800 m'), ('EXIT 4B', ['Nelson St'], 'EXIT 800 m'), ('EXIT 4C', ['1 South', 'Hamilton'], 'EXIT 1.2 km'), ('SH 16', ['16 East', 'Port'], '')])]
+
+
+def overhead():
+    """The two gantries read off the films (docs/films.md), and round 80 signs. Boards from left to right."""
+    for at, way, nm, boards in GANTRY:
+        if at == 'Newton':                                 # half a kilometre before the ramp
+            q = [i for i, w in enumerate(N) if w['kind'] == 'motorway_link' and 'ewton' in w['to'] and w['p'][-1][0] > w['p'][0][0]] or [i for i, w in enumerate(N) if w['kind'] == 'motorway_link' and w['p'][0][0] < -700 and w['p'][0][1] < -500 and w['p'][-1][0] > w['p'][0][0]]
+            if not q: print('   no Newton ramp found'); continue
+            at = N[q[0]]['p'][0]; way = np.array([.8, .6]); j = [i for i in TREE.query_ball_point(at, 25.) if N[R[SR[i]]['own'][SI[i]]]['kind'] == 'motorway' and ST[i] @ way > .5]
+            if not j: print('   no carriageway by the ramp'); continue
+            i = j[0]; r = R[SR[i]]; k = max(SI[i] - 250, 12); c, t, n = r['c'][k], r['t'][k], r['n'][k]
+        else:
+            j = [i for i in TREE.query_ball_point(at, 40.) if SKIND[i] and ST[i] @ np.array(way) > .8 and SL[i] == 0]; i = max(j, key=lambda i: SW[i]); c, t, n = SC[i], ST[i], SN[i]
+        near = [i for i in TREE.query_ball_point(c, 45.) if abs((SC[i] - c) @ t) < 1.6 and ST[i] @ t > .9 and SKIND[i] and abs(SH[i] - SH[TREE.query(c)[1]]) < 2.2]; v = np.array([(SC[i] - c) @ n for i in near]); o = np.argsort(v); v = v[o]; hw = np.array([SW[near[i]] / 2 for i in o]); keep = np.abs(v) < 40; lo = (v - hw)[keep].min() - 1.; hi = (v + hw)[keep].max() + 1.; z = float(np.max([SH[i] for i in near]))
+        E = [c + n * hi, c + n * lo]; print(f'   gantry {nm}: at {np.round(c).tolist()}, {hi - lo:.0f} m wide')
+        for e in E:
+            zb = top(e[None], np.array([z]))[0]
+            if not within(e[None], np.array([z]), .15, lanes=True, flat=1.5)[0]: box(np.r_[e, zb - .5], np.r_[e, z + 8.6], .42, STEEL, 'wall')
+        for y in (7.0, 8.4):
+            for u in (-.45, .45): box(np.r_[E[0] + t * u, z + y], np.r_[E[1] + t * u, z + y], .14, STEEL)
+        L = np.linspace(0, 1, max(int((hi - lo) / 1.5), 3)); [box(np.r_[E[0] + (E[1] - E[0]) * a0 - t * .45, z + (7. if i % 2 else 8.4)], np.r_[E[0] + (E[1] - E[0]) * a1 - t * .45, z + (8.4 if i % 2 else 7.)], .07, STEEL) for i, (a0, a1) in enumerate(zip(L, L[1:]))]
+        w = min(3.9, (hi - lo - 2) / len(boards) - .3); hgt = w * .75; g_ = (hi - lo - 2) / len(boards)
+        for i, (ex, li, on) in enumerate(boards):
+            o = hi - 1 - g_ * (i + .5); m = c + n * o; f = -t * .62; B = np.array([np.r_[m + n * s * w / 2 + f, z + y] for s, y in ((1, 6.35), (-1, 6.35), (-1, 6.35 + hgt), (1, 6.35 + hgt))]); put('board', B, [[0, 1, 2], [0, 2, 3]], [[0, 1], [1, 1], [1, 0], [0, 0]], sign(f'board_{nm}_{i}', ex, li, on)); put('boardback', B + np.r_[t * .05, 0], [[0, 2, 1], [0, 3, 2]], np.zeros((4, 2)), DARK)
+    im = np.full((128, 128, 3), 255, 'u1'); cv2.circle(im, (64, 64), 63, (200, 20, 24), -1, cv2.LINE_AA); cv2.circle(im, (64, 64), 47, (250, 250, 250), -1, cv2.LINE_AA); cv2.putText(im, '80', (27, 82), cv2.FONT_HERSHEY_DUPLEX, 1.75, (10, 10, 10), 4, cv2.LINE_AA); mt = a.plain('speed80', a.tex('speed80', im), .6); n80 = 0
+    for r in R:
+        for k in range(60, len(r['c']) - 5, 420):
+            if N[r['own'][k]]['kind'] != 'motorway' or r['lev'][k] != 0: continue
+            o = r['w'][k] / 2 + 1.1; p = r['c'][k] + r['n'][k] * o; z = r['h'][k] + r['x'][k] * o
+            if within(p[None], np.array([z]), .4, flat=3.)[0]: continue
+            w = np.linspace(0, 2 * np.pi, 17)[:-1]; m, t = r['n'][k], r['t'][k]; B = np.array([np.r_[p - t * .06 - m * np.sin(q) * .45, z + 2.3 + np.cos(q) * .45] for q in w]); T = np.array([[0, i + 1, i] for i in range(1, 15)]); uv = np.c_[.5 + .5 * np.sin(w), .5 - .5 * np.cos(w)]; c_ = np.cross(B[T[:, 1]] - B[T[:, 0]], B[T[:, 2]] - B[T[:, 0]]).sum(0); T = T if c_[:2] @ -t > 0 else T[:, ::-1]; put('speed', B, T, uv, mt); put('speedback', B + np.r_[t * .02, 0], T[:, ::-1], uv, STEEL); box(np.r_[p, top(p[None], np.array([z]))[0] - .4], np.r_[p, z + 2.7], .07, STEEL); n80 += 1
+    lap(f'{len(GANTRY)} big gantries, {n80} speed signs')
 
 
 def chevron():
@@ -423,7 +504,12 @@ def trees(P):
     S = json.loads(a.CARD_SIZE.read_text()); info = json.loads(str(np.load(a.PLANTS)['info'])); rng = np.random.default_rng(2); kinds = {'low': ['coprosma0', 'whitey1', 'karamu0'], 'mid': ['pohu0', 'mahoe1', 'kanuka0', 'pohu2', 'karamu1'], 'high': ['pohu1', 'spread0', 'kohe0', 'kanuka1', 'norfolk0']}; z = ground(P[:, :2]); bad = within(P[:, :2], z, 1.2, flat=25.); 
     for d in D: xy = np.round(P[:, :2] - d['o']).astype(int); H, W = d['m'].shape; k = (xy[:, 0] >= 0) & (xy[:, 1] >= 0) & (xy[:, 0] < W) & (xy[:, 1] < H); k[k] &= d['m'][xy[k, 1], xy[k, 0]]; bad |= k
     m = np.zeros((NY, NX), 'u1'); [cv2.fillPoly(m, [np.round(b['p'] - (X0, Y0)).astype('i4')], 1) for b in pickle.load(open(DATA / 'town.pkl', 'rb'))['buildings']]; m = cv2.dilate(m, np.ones((3, 3), 'u1')); q = np.round(P[:, :2] - (X0, Y0)).astype(int).clip(0, (NX - 1, NY - 1)); roof_ = m[q[:, 1], q[:, 0]] > 0; print('   trees on roofs left out:', int((roof_ & ~bad).sum())); bad |= roof_
-    P, z = P[~bad], z[~bad]; B = {}
+    S_ = []; gr = green(); bm = m                          # dense shrubs from the barrier up the bank, where the photo is green (films)
+    for o in RIMS:
+        for lo_, hi_, st in ((1.2, 2.6, 2), (2.8, 5.0, 3), (5.2, 8.5, 4)): k = np.arange(rng.integers(0, st), len(o['p']), st); k = k[~o['cut'][k]]; S_.append(np.c_[o['p'][k] - o['n'][k] * rng.uniform(lo_, hi_, (len(k), 1)) + rng.normal(0, .4, (len(k), 2)), rng.gamma(9., .2, len(k)).clip(.9, 3.4)])
+    S_ = np.vstack(S_); q = np.round(S_[:, :2] - (X0, Y0)).astype(int); k = (q >= 0).all(1) & (q[:, 0] < NX) & (q[:, 1] < NY); S_, q = S_[k], q[k]; k = gr[q[:, 1], q[:, 0]] & (bm[q[:, 1], q[:, 0]] == 0) & (TURNLAND[q[:, 1], q[:, 0]] < .3); S_ = S_[k]; zs = np.array(map_coordinates(GROUND, [S_[:, 1] - Y0, S_[:, 0] - X0], order=1)); no = within(S_[:, :2], zs, 1.0, flat=25.)
+    for d in D: xy = np.round(S_[:, :2] - d['o']).astype(int); H, W = d['m'].shape; k = (xy[:, 0] >= 0) & (xy[:, 1] >= 0) & (xy[:, 0] < W) & (xy[:, 1] < H); k[k] &= d['m'][xy[k, 1], xy[k, 0]]; no |= k
+    S_, zs = S_[~no], zs[~no]; print('   shrubs along the edges:', len(S_)); P, z = np.vstack([P[~bad], S_]), np.r_[z[~bad], zs]; B = {}
     for (x, y, h), g_ in zip(P, z):
         q = kinds['low' if h < 4 else 'mid' if h < 10 else 'high']; s = q[int(rng.integers(len(q)))]; m, w = a.CARD(s, np.ones(3) * 1.0, S[s]); f = (h * 1.05) / w; w2 = w * f * rng.uniform(.9, 1.15) / 2; t = rng.uniform(0, np.pi); c = (int(x // 120), int(y // 120)); Q = []
         for q in (t, t + np.pi / 2): u = np.array([np.cos(q), np.sin(q)]) * w2; Q += [[x - u[0], y - u[1], g_ - .1], [x + u[0], y + u[1], g_ - .1], [x + u[0], y + u[1], g_ + w * f], [x - u[0], y - u[1], g_ + w * f]]
@@ -434,8 +520,8 @@ def trees(P):
 
 
 if __name__ == '__main__':
-    OUTD.mkdir(parents=True, exist_ok=True); CONC = colour('concrete', (158, 154, 145)); CONC2 = colour('concrete_dark', (128, 125, 118)); CONC3 = colour('concrete_pale', (196, 194, 188)); CREAM = colour('cream', (206, 192, 156)); RIBBED = a.plain('ribbed', a.tex('ribbed', ribbed()), .9); LIGHT = colour('lightstrip', (255, 236, 190), glow=3.); DARK = colour('dark', (40, 40, 40)); STEEL = colour('steel', (150, 153, 155), .6); [twin(m) for m in (CONC, CONC2, CREAM, RIBBED)]; WHITE = colour('white_paint', (226, 226, 220), .8, 4); ROOF = [colour('roof_a', (118, 118, 116)), colour('roof_b', (150, 150, 148)), colour('roof_c', (104, 84, 76))]
-    land(); walls(); decks(); covered(); edges(); lines(); lamps(); gantries(); bends(); town()
+    OUTD.mkdir(parents=True, exist_ok=True); CONC = a.plain('concrete', a.tex('concrete', aged((140, 137, 129), 3)), .9); PANEL = a.plain('panel', a.tex('panel', aged((134, 132, 126), 5, .15, 4)), .9); FOLD = a.plain('folded', a.tex('folded', folded()), .9); CONC2 = colour('concrete_dark', (128, 125, 118)); CONC3 = colour('concrete_pale', (196, 194, 188)); CREAM = colour('cream', (206, 192, 156)); RIBBED = a.plain('ribbed', a.tex('ribbed', ribbed()), .9); LIGHT = colour('lightstrip', (255, 236, 190), glow=3.); DARK = colour('dark', (40, 40, 40)); STEEL = colour('steel', (150, 153, 155), .6); [twin(m) for m in (CONC, CONC2, CREAM, RIBBED, PANEL, FOLD)]; WHITE = colour('white_paint', (226, 226, 220), .8, 4); ROOF = [colour('roof_a', (118, 118, 116)), colour('roof_b', (150, 150, 148)), colour('roof_c', (104, 84, 76))]
+    land(); walls(); decks(); covered(); edges(); lines(); lamps(); gantries(); overhead(); bends(); town()
     np.save(DATA / 'lamps.npy', np.array(LAMPS)); painted(); import routes; E = routes.make(sys.modules[__name__]); lap('routes')
     with ThreadPoolExecutor(6) as ex: [None for _ in ex.map(lambda n: len(a.packed(n)), list(a.TEX))]
     lap('pictures packed'); a.write(OUTD / f'{ID}.kn5', E); a.ini(OUTD / 'models.ini', [('MODEL_0', dict(FILE=f'{ID}.kn5', POSITION='0,0,0', ROTATION='0,0,0'))]); lap('written')

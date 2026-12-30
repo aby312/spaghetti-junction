@@ -15,10 +15,10 @@ CONCRETE = (T_ + 'concrete\\concrete_dirty_1\\concrete_dirty_1', '_albedo', (.38
 SHARE = dict(road=.075, deck=.082, yard=None, grass=.072)                                  # share of light sent back: worn asphalt, mown grass; None: as in our picture
 TINT = dict(road=(1.03, 1., .96), deck=(1.03, 1., .96), yard=(1., 1., .94), grass=(1.02, 1.04, .80))
 WARM, COOL = np.array((1.42, 1.18, .90)), np.array((1.03, 1., .93))                       # walls that face away from the sun; all others
-WALLS = ('concrete', 'concrete_dark', 'ribbed', 'cream')                                    # get the relief of concrete over their own picture
+WALLS = ('concrete', 'concrete_dark', 'ribbed', 'cream', 'panel', 'folded')                                    # get the relief of concrete over their own picture
 SHEEN = ((('front_4',), .35, .5), (('front_',), .8, .3), (('steel',), .55, .45), (('board', 'arrow'), .5, .4), (('roof',), .95, .2))
 HAZE, SUN_BACK = 1500., 30.                                                                # metres; the game's clock here is Bathurst's, two hours behind: 30 degrees west puts the sun right
-LAMP = dict(color=(1., .90, .76), intensity=45., radius=15.); GLOW = 25.                   # a guess from the game's own lamp posts (15 to 150 at 25 to 50 m); not yet seen in the game
+LAMP = dict(color=(1., .82, .58), intensity=45., radius=15.); GLOW = 25.                   # a guess from the game's own lamp posts (15 to 150 at 25 to 50 m); not yet seen in the game
 
 
 def snapshot():
