@@ -30,7 +30,14 @@ def colour(name, rgb, rough=.9, noise_=6, glow=0.):
 
 
 def put(name, V, T, U, mat, surface=None, up=False, **k):
-    V = ax(np.asarray(V, float)); T = np.asarray(T); a.solid(name, V, np.asarray(U, float), [(mat, g.facing_up(V, T) if up else T)], surface, **k)
+    V = ax(np.asarray(V, float)); T = np.asarray(T); T = g.facing_up(V, T) if up else T; parts = [(mat, T)]
+    if mat in SOUTH:                                       # faces out of the sun nearly all day: the same picture under a name of its own, made warmer for EVO (evo_look.py)
+        c = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]); l = np.maximum(np.linalg.norm(c, axis=1), 1e-12); s = (c[:, 2] / l > .2) & (np.abs(c[:, 1]) / l < .75); parts = [(m, t) for m, t in ((mat, T[~s]), (SOUTH[mat], T[s])) if len(t)]
+    a.solid(name, V, np.asarray(U, float), parts, surface, **k)
+
+
+SOUTH = {}
+def twin(m): s, t, p, tx = a.MAT[m]; a.MAT[m + '_south'] = (s, t, dict(p), list(tx)); SOUTH[m] = m + '_south'; return m
 
 
 def rows(A, close=False):
@@ -95,6 +102,7 @@ def land():
     RIMS, ins = rims.make(); H, road_, edge_ = rims.land_height(RIMS, ins); was = H.copy()
     for d in D:                                            # where a deck comes in to land it lies on top
         y, x = np.nonzero(d['m']); yy, xx = y + d['o'][1] - Y0, x + d['o'][0] - X0; k = (yy >= 0) & (yy < NY) & (xx >= 0) & (xx < NX); y, x, yy, xx = y[k], x[k], yy[k], xx[k]; deep = cv2.distanceTransform(np.pad(d['m'].astype('u1'), 1), cv2.DIST_L2, 5)[1:-1, 1:-1][y, x]; k = np.abs(d['h'][y, x] - H[yy, xx]) < .35; H[yy[k], xx[k]] = d['h'][y, x][k] - np.clip((deep[k] - 2.) * .03, 0, .06)
+    yy, xx = np.nonzero(road_ & (edge_ < 3.2)); q = np.c_[xx + X0, yy + Y0].astype(float); rp_ = np.vstack([o['p'] for o in RIMS]); rz_ = np.concatenate([o['zr'] for o in RIMS]); rn_ = np.vstack([o['n'] for o in RIMS]); d_, j_ = cKDTree(rp_).query(q, 10); on = ((q[:, None] - rp_[j_]) * rn_[j_]).sum(2) > .4 * d_; k_ = np.where(on.any(1), on.argmax(1), 0); d_, j_ = d_[np.arange(len(q)), k_], j_[np.arange(len(q)), k_]; odd = np.abs(H[yy, xx] - rz_[j_]) > .3 + .09 * d_; H[yy[odd], xx[odd]] = was[yy[odd], xx[odd]] = rz_[j_[odd]]; print('   road points that had the height of the road next door:', int(odd.sum()))
     low = H - was; at = lambda g_, q: map_coordinates(g_, [q[:, 1] - Y0, q[:, 0] - X0], order=1, mode='nearest'); GROUND = H
     dist = cv2.distanceTransform((~road_).astype('u1'), cv2.DIST_L2, 5); keep = np.zeros(H.shape, bool); keep[::32, ::32] = True; keep[-1, ::32] = keep[::32, -1] = keep[-1, -1] = True; tol = np.where(dist < 1.5, .02, np.where(dist < 30, .15, np.where(dist < 150, .4, 1.2)))
     for l in (16, 8, 4, 2, 1):
@@ -193,7 +201,7 @@ def decks():
         thick = thin(p); air = z - ground(p) > .3; under = T[air[T].any(1)]                        # underside
         if len(under): i, inv = np.unique(under, return_inverse=True); W_ = V[i] - np.c_[0 * z[i], 0 * z[i], thick[i]]; f = inv.reshape(-1, 3); q = ax(W_); m = np.cross(q[f[:, 1]] - q[f[:, 0]], q[f[:, 2]] - q[f[:, 0]])[:, 1] > 0; f[m] = f[m][:, ::-1]; a.solid('under', q, W_[:, :2] / 6, [(CONC2, f)], None)
         for p, hole in E:                                                          # parapets, not where the deck meets the ground
-            z0 = deck(d, p); z = G1(z0, 3., mode='wrap'); fall = z - ground(p); th = thin(p); t = np.roll(p, -1, 0) - np.roll(p, 1, 0); t /= np.hypot(*t.T)[:, None]; nl = np.c_[-t[:, 1], t[:, 0]]; free = ~within(p - nl * 1.6, z, 0., flat=.7); side_ = rims.close((fall > .5) & free, 4, 4); dn_, jn = TREE.query(p, 10); hit = (np.abs(SH[jn] - z[:, None]) < 1.) & (np.abs(((p[:, None] - SC[jn]) * SN[jn]).sum(2)) < SW[jn] / 2 + 2.5); big_ = (hit & SKIND[jn]).any(1); ok = rims.close(((fall > .75) | (big_ & (fall > -.6))) & free & ~inlane(p, z) & ~inlane(p, z0) & ~inlane(p, z0 - 1.6), 4, 5) & ~np.any([within(p + nl * .42, zz_, .1, lanes=True, flat=1.) for zz_ in (z, z0, z0 - 1.)], 0)
+            z0 = deck(d, p); z = G1(z0, 3., mode='wrap'); fall = z - ground(p); th = thin(p); t = np.roll(p, -1, 0) - np.roll(p, 1, 0); t /= np.hypot(*t.T)[:, None]; nl = np.c_[-t[:, 1], t[:, 0]]; free = ~within(p - nl * 1.6, z, 0., flat=.7); side_ = rims.close((fall > .5) & free, 4, 4); dn_, jn = TREE.query(p, 10); hit = (np.abs(SH[jn] - z[:, None]) < 1.) & (np.abs(((p[:, None] - SC[jn]) * SN[jn]).sum(2)) < SW[jn] / 2 + 2.5); big_ = (hit & SKIND[jn]).any(1); ok = rims.close(((fall > .75) | (big_ & (fall > -.6))) & free & ~np.any([within(p, zz_, 0., lanes=True, flat=1.3) for zz_ in (z, z0, z0 - 1.6)], 0), 4, 5) & ~np.any([within(p + nl * .42, zz_, .1, lanes=True, flat=1.) for zz_ in (z, z0, z0 - 1.)], 0)
             for v, what in ((side_, 0), (ok, 1)):
                 r_ = 0 if v.all() or not v.any() else int(np.flatnonzero(~v)[0]); i_ = np.roll(np.arange(len(p)), -r_); i_ = np.r_[i_, i_[0]]
                 for q in runs(v[i_]):
@@ -229,7 +237,7 @@ def covered():
         for q in runs(r['lev'] == -1, 3):
             q = np.arange(max(q[0] - 5, 0), min(q[-1] + 6, len(r['c']))); c, h, x, n = r['c'][q], r['h'][q], r['x'][q], r['n'][q]; w = r['w'][q] / 2 + .62; o = np.linspace(-1, 1, 7); A = np.stack([np.c_[c + n * (w * s)[:, None], h + x * w * s] for s in o], 1); lev = r['lev'][q]; A[lev != -1, :, 2] -= .03; s = q * STEP; U = np.stack([np.repeat(o[None] * .5 + .5, len(q), 0) * 2, np.repeat(s[:, None] / 8, 7, 1)], -1); a.tex('tunnel_road', paint_plain()); put('floor', A.reshape(-1, 3), rows(A), U.reshape(-1, 2), soil('tunnel_road', 'tunnel_road', 'road'), 'road', up=True)
             for sl in (slice(0, 9), slice(-9, None)):       # wider ground at each mouth, under everything
-                B = np.stack([np.c_[c[sl] + n[sl] * (w[sl] + 3.5)[:, None], h[sl] - .12], np.c_[c[sl] - n[sl] * (w[sl] + 3.5)[:, None], h[sl] - .12]], 1); put('apron', B.reshape(-1, 3), rows(B), B.reshape(-1, 3)[:, :2] / 5, CONC2, up=True)
+                wide = [w[sl] + 3.5 * ~np.any([within(c[sl] + n[sl] * (s_ * (w[sl] + e_))[:, None], h[sl] - .5, .4, skip=np.full(len(c[sl]), r_), flat=1.6) for e_ in (.5, 2., 3.5)], 0) for s_ in (1, -1)]; B = np.stack([np.c_[c[sl] + n[sl] * wide[0][:, None], h[sl] - .12], np.c_[c[sl] - n[sl] * wide[1][:, None], h[sl] - .12]], 1); put('apron', B.reshape(-1, 3), rows(B), B.reshape(-1, 3)[:, :2] / 5, CONC2, up=True)
             top_ = np.minimum(5.7, np.maximum(ground(c) - h - .4, 5.1)); inn = q[lev == -1]
             for sd in (1, -1):
                 e = c + n * (sd * w)[:, None]; z = h + x * sd * w; ok = (lev == -1) & ~within(e, z, -.3, skip=np.full(len(e), r_), flat=1.2) & ~within(e, z, .15, skip=np.full(len(e), r_), lanes=True, flat=1.2)
@@ -237,7 +245,7 @@ def covered():
                     prof = [(0., 0.), (-.25 * sd, .3), (-.1 * sd, 1.)]; sweep('kerbwall', np.c_[e[k], z[k]], prof if sd < 0 else prof[::-1], CONC2, 'wall'); B = np.stack([np.c_[e[k], z[k] + .9], np.c_[e[k], z[k] + top_[k]]], 1); f = rows(B); put('tunnelwall', B.reshape(-1, 3), f if sd < 0 else f[:, ::-1], np.stack([np.repeat(s[k][:, None] / 4, 2, 1), np.repeat([[1., 0.]], len(k), 0)], -1).reshape(-1, 2), CREAM, 'wall'); m = n[k] * -sd; B = np.stack([np.c_[e[k] + m * .06, z[k] + top_[k] - 1.05], np.c_[e[k] + m * .06, z[k] + top_[k] - .85]], 1); put('lightstrip', B.reshape(-1, 3), f if sd < 0 else f[:, ::-1], np.zeros((len(k) * 2, 2)), LIGHT)
             B = np.stack([np.c_[c + n * w[:, None], h + x * w + top_], np.c_[c - n * w[:, None], h - x * w + top_]], 1)[lev == -1]; f = rows(B); q3 = ax(B.reshape(-1, 3)); m = np.cross(q3[f[:, 1]] - q3[f[:, 0]], q3[f[:, 2]] - q3[f[:, 0]])[:, 1] > 0; f[m] = f[m][:, ::-1]; put('roof', B.reshape(-1, 3), f, B.reshape(-1, 3)[:, :2] / 5, DARK)
             for k in np.flatnonzero(lev == -1)[1:-1:3]:           # bright panels in the roof, every 6 m over every lane
-                for v in (-.45, .45): e = c[k] + n[k] * w[k] * v; z_ = h[k] + x[k] * w[k] * v + top_[k] - .12; t_ = r['t'][q[k]]; B = np.array([[*(e + t_ * a1 + n[k] * a2), z_] for a1, a2 in ((-1.1, -.22), (1.1, -.22), (1.1, .22), (-1.1, .22))]); put('lightpanel', B, [[0, 2, 1], [0, 3, 2]], np.zeros((4, 2)), LIGHT, shadow=False)
+                for v in (-.45, .45): LAMPS.append([*(c[k] + n[k] * w[k] * v), h[k] + x[k] * w[k] * v + top_[k] - .5]); e = c[k] + n[k] * w[k] * v; z_ = h[k] + x[k] * w[k] * v + top_[k] - .12; t_ = r['t'][q[k]]; B = np.array([[*(e + t_ * a1 + n[k] * a2), z_] for a1, a2 in ((-1.1, -.22), (1.1, -.22), (1.1, .22), (-1.1, .22))]); put('lightpanel', B, [[0, 2, 1], [0, 3, 2]], np.zeros((4, 2)), LIGHT, shadow=False)
             for a_, dr in ((0, 1), (-1, -1)):               # the face over each mouth, and a slab behind it up to where the land closes over
                 g_ = np.flatnonzero(lev == -1); k = g_[a_]; far = np.clip(k + dr * np.arange(1, 9), 0, len(q) - 1); lo_ = h[k] + top_[k] - .1; ov = np.concatenate([ground(c[far] + n[far] * (w[far] * v)[:, None]) for v in (-1, -.5, 0, .5, 1)]); ov = ov[ov > lo_ + .3]; hi_ = max(float(np.percentile(ov, 4)) - .06, lo_ + .35) if len(ov) else lo_ + 1.; W2 = w[k] + .5
                 if hi_ - lo_ > 9: hi_ = lo_ + 9
@@ -245,6 +253,7 @@ def covered():
     lap('covered roads')
 
 
+LAMPS = []
 def paint_plain(): X, Y = np.meshgrid(np.arange(512) / 32, np.arange(256) / 32); v = 56 * (1 + .03 * soft(X, Y, .3, 2)); return np.stack([v, v, v * 1.01], -1).astype('u1')
 
 
@@ -390,7 +399,7 @@ def facade(k):
 
 
 def town():
-    Z = pickle.load(open(DATA / 'town.pkl', 'rb')); F = [a.plain(f'front_{k}', a.tex(f'front_{k}', facade(k)), .6) for k in range(6)]; B = {}; n = 0; rng = np.random.default_rng(5)
+    Z = pickle.load(open(DATA / 'town.pkl', 'rb')); F = [twin(a.plain(f'front_{k}', a.tex(f'front_{k}', facade(k)), .6)) for k in range(6)]; B = {}; n = 0; rng = np.random.default_rng(5)
     for b in Z['buildings']:
         p = b['p']; p = p[np.r_[True, np.hypot(*np.diff(p, axis=0).T) > .2]]; area = .5 * (p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]).sum()
         if len(p) < 3 or abs(area) < 15 or b['tags'].get('building') in ('roof', 'bridge') or b['tags'].get('man_made') == 'tower': continue
@@ -425,8 +434,8 @@ def trees(P):
 
 
 if __name__ == '__main__':
-    OUTD.mkdir(parents=True, exist_ok=True); CONC = colour('concrete', (158, 154, 145)); CONC2 = colour('concrete_dark', (128, 125, 118)); CONC3 = colour('concrete_pale', (196, 194, 188)); CREAM = colour('cream', (206, 192, 156)); RIBBED = a.plain('ribbed', a.tex('ribbed', ribbed()), .9); LIGHT = colour('lightstrip', (255, 236, 190), glow=3.); DARK = colour('dark', (40, 40, 40)); STEEL = colour('steel', (150, 153, 155), .6); WHITE = colour('white_paint', (226, 226, 220), .8, 4); ROOF = [colour('roof_a', (118, 118, 116)), colour('roof_b', (150, 150, 148)), colour('roof_c', (104, 84, 76))]
+    OUTD.mkdir(parents=True, exist_ok=True); CONC = colour('concrete', (158, 154, 145)); CONC2 = colour('concrete_dark', (128, 125, 118)); CONC3 = colour('concrete_pale', (196, 194, 188)); CREAM = colour('cream', (206, 192, 156)); RIBBED = a.plain('ribbed', a.tex('ribbed', ribbed()), .9); LIGHT = colour('lightstrip', (255, 236, 190), glow=3.); DARK = colour('dark', (40, 40, 40)); STEEL = colour('steel', (150, 153, 155), .6); [twin(m) for m in (CONC, CONC2, CREAM, RIBBED)]; WHITE = colour('white_paint', (226, 226, 220), .8, 4); ROOF = [colour('roof_a', (118, 118, 116)), colour('roof_b', (150, 150, 148)), colour('roof_c', (104, 84, 76))]
     land(); walls(); decks(); covered(); edges(); lines(); lamps(); gantries(); bends(); town()
-    painted(); import routes; E = routes.make(sys.modules[__name__]); lap('routes')
+    np.save(DATA / 'lamps.npy', np.array(LAMPS)); painted(); import routes; E = routes.make(sys.modules[__name__]); lap('routes')
     with ThreadPoolExecutor(6) as ex: [None for _ in ex.map(lambda n: len(a.packed(n)), list(a.TEX))]
     lap('pictures packed'); a.write(OUTD / f'{ID}.kn5', E); a.ini(OUTD / 'models.ini', [('MODEL_0', dict(FILE=f'{ID}.kn5', POSITION='0,0,0', ROTATION='0,0,0'))]); lap('written')

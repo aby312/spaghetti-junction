@@ -97,13 +97,17 @@ def main():
         for k in range(3):                          # up to three sheets over one another at a place
             j = np.searchsorted(C, C + d, 'left') + k; m = j < len(C); m[m] &= C[j[m]] == C[m] + d; m[m] &= np.abs(H[j[m]] - H[m]) < .55; e.append(np.c_[np.flatnonzero(m), j[m]])
     e = np.vstack(e); n, lab = connected_components(sparse.coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (len(C), len(C))), False); size = np.bincount(lab); D = []
+    cuts = 0
     for l in np.argsort(-size):
         if size[l] < 60: break
         k = lab == l; x, y = C[k] % NX + X0, C[k] // NX + Y0; h, w = H[k], W[k]; dup = np.diff(np.sort(C[k])) == 0; o = np.array([x.min() - 3, y.min() - 3]); sh = (y.max() - o[1] + 4, x.max() - o[0] + 4); g = np.zeros(sh); v = np.zeros(sh); g[y - o[1], x - o[0]] = h; v[y - o[1], x - o[0]] = w; have = v > 0; mask = cv2.morphologyEx(have.astype('u1'), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))) > 0; mask = cv2.morphologyEx(mask.astype('u1'), cv2.MORPH_OPEN, np.ones((3, 3))) > 0
-        idx = distance_transform_edt(~have, return_distances=False, return_indices=True); full = g[tuple(idx)]; soft = gaussian_filter(np.where(have, full, 0), 1.5) / np.maximum(gaussian_filter(have.astype(float), 1.5), 1e-6); a = np.clip(v / .4, 0, 1); full = np.where(have, a * full + (1 - a) * np.where(have, soft, full), full); rd = v > .015
+        idx = distance_transform_edt(~have, return_distances=False, return_indices=True); full = g[tuple(idx)]; soft = gaussian_filter(np.where(have, full, 0), 1.5) / np.maximum(gaussian_filter(have.astype(float), 1.5), 1e-6); rr = v > .015; sr = gaussian_filter(np.where(rr, full, 0), 1.5) / np.maximum(gaussian_filter(rr.astype(float), 1.5), 1e-6); soft = np.where(rr, np.where(np.abs(sr - full) < .3, sr, full), soft); a = np.clip(v / .4, 0, 1); full = np.where(have, a * full + (1 - a) * np.where(have, soft, full), full); rd = v > .015
         if rd.any(): dr, ir = distance_transform_edt(~rd, return_indices=True); fr = full[ir[0], ir[1]]; a = np.clip((4. - dr) / 1.5, 0, 1) * (np.abs(fr - full) < .8); full = np.where(rd, full, full * (1 - a) + gaussian_filter(np.where(dr < 6, fr, full), 1.) * a)         # past the seal a deck goes on as the road does, not as the laser's odd points
-        D.append(dict(o=o, h=full.astype('f4'), m=mask, road=v > .015, twice=int(dup.sum())))
-    say(len(D), 'decks of', round(sum(d['m'].sum() for d in D) / 1e4, 1), 'hectares; biggest', [int(d['m'].sum()) for d in D[:8]], 'cells doubled inside one deck:', sum(d['twice'] for d in D))
+        # one sheet can hold two roads at different heights, joined by a steep strip of odd points: the strip goes, each side keeps its own height
+        e = cv2.dilate(full, np.ones((3, 3))) - cv2.erode(full, np.ones((3, 3))); steep = mask & (e > .62) & (v < .1); sn, sl, ss, _ = cv2.connectedComponentsWithStats(steep.astype('u1')); steep &= ss[sl, 4] > 8; cuts += int(steep.sum())
+        if steep.any(): mask = cv2.morphologyEx((mask & ~steep).astype('u1'), cv2.MORPH_OPEN, np.ones((3, 3), 'u1')) > 0; mask |= v >= .1; ix = distance_transform_edt(~mask, return_distances=False, return_indices=True); full = full[ix[0], ix[1]]
+        D.append(dict(o=o, h=full.astype('f4'), m=mask, road=rd, twice=int(dup.sum())))
+    say('square metres of deck steeper than any road taken out:', cuts); D.sort(key=lambda d: -int(d['m'].sum())); say(len(D), 'decks of', round(sum(d['m'].sum() for d in D) / 1e4, 1), 'hectares; biggest', [int(d['m'].sum()) for d in D[:8]], 'cells doubled inside one deck:', sum(d['twice'] for d in D))
     # ground: the roads' own shape, eased into the land over 3 m past the seal
     S, V, B, BH = np.zeros(NX * NY), np.zeros(NX * NY), np.zeros(NX * NY), np.zeros(NX * NY); rib = [q for r in R for q in parts(r, r['lev'] == 0, 1.5)]              # stretch by stretch: a road can lie beside itself, and one stretch names a place only once
     for i, h, w in rib:                # who is deepest inside its own seal owns the place; others are mixed in only where they agree with it, or two roads with a wall between them would become one slope
