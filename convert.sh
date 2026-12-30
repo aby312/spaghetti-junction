@@ -5,5 +5,8 @@ cd "$(dirname "$0")"; T=spaghetti_nz; C="D:/Data/scenic-drive-nz/acecm/root/data
 I=C:/Data/spaghetti-nz/to_convert; mkdir -p $I; rm -rf "$I/$T"; cp -r out/ac/$T $I/          # a copy: the converter keeps the file open, and the next build could not write it
 nice -n 15 "$C" track $I/$T $B --id $T > out/conv.log 2>&1 || { echo "convert failed"; tail -8 out/conv.log; exit 1; }
 PYTHONUTF8=1 nice -n 15 /c/py/shared/Scripts/python.exe src/evo_look.py fresh || { echo "look failed"; exit 1; }
+PYTHONUTF8=1 /c/py/shared/Scripts/python.exe src/zones.py cut || { echo "pit zones failed"; exit 1; }
 nice -n 15 "$C" check-track $B/$T "$G" > out/conv_check.log 2>&1 & nice -n 15 "$C" game-check $B/$T "$G" --rules-only > out/conv_game.log 2>&1 & wait
 tail -12 out/conv_check.log | cut -c1-300; echo ---; tail -12 out/conv_game.log | cut -c1-300
+grep -q -E ' 0 errors' out/conv_check.log && grep -q '^0 predicted failure' out/conv_game.log || { echo 'NOT GOOD: the checks found errors'; exit 1; }
+PYTHONUTF8=1 /c/py/shared/Scripts/python.exe src/zones.py
