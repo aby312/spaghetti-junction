@@ -49,6 +49,26 @@ def _ribbon(r, sel, grow):
     ok = (np.abs(v) <= w[i]) & (np.abs(u) <= STEP * 1.01); x, y, i, u, v, s = x[ok], y[ok], i[ok], u[ok], v[ok], s[ok]; return (y - Y0) * NX + x - X0, h[i] + s * u + r['x'][k][i] * v, np.clip((w[i] - np.abs(v)) / 5., .02, 1)
 
 
+def tidy(D, G, road, R):
+    """Footbridges whose handrails or roof came out as a second deck lose it; bridges that no road of ours uses are carried on to the bank, where the laser's label stops short of it."""
+    lanes = [q for r in R for q in parts(r, np.ones(len(r['h']), bool), .6)]; LI, LH = np.concatenate([q[0] for q in lanes]), np.concatenate([q[1] for q in lanes]); pad = 12; keep = []; gone = far = 0
+    for n, d in enumerate(D):
+        y, x = np.nonzero(d['m']); own = d['road'][y, x].mean(); lone = own < .02
+        if lone and len(y) < 200 and np.median(d['h'][y, x] - G[np.clip(y + d['o'][1] - Y0, 0, NY - 1), np.clip(x + d['o'][0] - X0, 0, NX - 1)]) > 7: gone += 1; continue                 # the rib of an arch, a sign bridge
+        if lone:                                    # mostly over another such sheet, less than 4.6 m up
+            for e in D:
+                if e is d: continue
+                p, q = y + d['o'][1] - e['o'][1], x + d['o'][0] - e['o'][0]; k = (p >= 0) & (q >= 0) & (p < e['m'].shape[0]) & (q < e['m'].shape[1]); k[k] &= e['m'][p[k], q[k]]
+                if k.mean() > .5 and 0 < np.median(d['h'][y[k], x[k]] - e['h'][p[k], q[k]]) < 4.6: break
+            else: e = None
+            if e is not None: gone += 1; continue
+        if own < .5:
+            m = np.pad(d['m'], pad); o = d['o'] - pad; h = np.pad(d['h'], pad, 'edge'); dist, idx = distance_transform_edt(~m, return_indices=True); ys, xs = np.mgrid[0:m.shape[0], 0:m.shape[1]]; gy, gx = np.clip(ys + o[1] - Y0, 0, NY - 1), np.clip(xs + o[0] - X0, 0, NX - 1); g, r = G[gy, gx], road[gy, gx]; hx = h[idx[0], idx[1]]; near = (dist > 0) & (dist <= 10)
+            land = near & (np.abs(hx - g) < .8) & ~r; full = cv2.morphologyEx((m | land).astype('u1'), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19))) > 0; new = full & near & (g < hx + .8) & ~(r & (hx - g < 5.5)); k = cv2.connectedComponents((new | m).astype('u1'))[1]; new &= np.isin(k, np.unique(k[m])); full_h = np.full(NX * NY, np.nan); full_h[(gy * NX + gx)[new]] = hx[new]; dz = full_h[LI] - LH; hit = np.zeros(NX * NY, bool); hit[LI[(dz > -.6) & (dz < 5.5)]] = True; new &= ~hit[gy * NX + gx]; new = cv2.morphologyEx((new | m).astype('u1'), cv2.MORPH_OPEN, np.ones((5, 5), 'u1')) > 0; new &= ~m & ~hit[gy * NX + gx]; lone_land = new & land; a = np.clip(dist / 6, 0, 1); hn = np.where(new & (np.abs(hx - g) < .8), hx * (1 - a) + g * a, hx); far += int(new.sum()); d = d | dict(o=o, h=np.where(m, h, hn).astype('f4'), m=m | new, road=np.pad(d['road'], pad))
+        keep.append(d)
+    say(gone, 'false upper decks taken out;', far, 'square metres added where bridges reach the bank'); return keep
+
+
 def main():
     R = pickle.load(open(DATA / 'roads.pkl', 'rb')); N = pickle.load(open(DATA / 'net.pkl', 'rb')); G0 = dem(); P = np.load(DATA / 'points.npz'); say('read')
     for r in R:                                     # what lies on the ground, what stands clear of it, what is covered
@@ -59,6 +79,13 @@ def main():
             f = np.clip(np.minimum(np.arange(n) - (k[0] - 60), (k[-1] + 60) - np.arange(n)) / 20, 0, 1); r['h'] = r['h'] * (1 - f) + G1(b, 12) * f; say('tunnel floor', round(r['h'][k].min(), 1), 'm, land above', round(g[k].min(), 1), 'm, steepest', round(abs(np.gradient(r['h'], STEP))[k].max(), 3))
         d = r['h'] - g; lev = np.where((d > CLEAR), 1, np.where((d < -COVER), -1, 0)); lev[(lev == -1) & r['ok']] = 0
         q = cv2.morphologyEx((lev == 1).astype('u1')[None], cv2.MORPH_CLOSE, np.ones((1, 9), 'u1'))[0] > 0; lev[q] = 1; q = cv2.morphologyEx((lev == -1).astype('u1')[None], cv2.MORPH_CLOSE, np.ones((1, 15), 'u1'))[0] > 0; lev[q & (lev != 1)] = -1; q = cv2.morphologyEx((lev == 1).astype('u1')[None], cv2.MORPH_OPEN, np.ones((1, 5), 'u1'))[0] > 0; lev[(lev == 1) & ~q] = 0; r['lev'] = lev
+    # a road at ground level right over another one: the lower one is still covered there
+    c, h, n, w, l = (np.concatenate([r[k] for r in R]) for k in ('c', 'h', 'n', 'w', 'lev')); t = np.concatenate([r['t'] for r in R]); tree = cKDTree(c); add = 0
+    for r in R:
+        hit = np.zeros(len(r['h']))
+        for o in (-.42, -.2, 0, .2, .42): p = r['c'] + r['n'] * (r['w'] * o)[:, None]; d, j = tree.query(p, 24, distance_upper_bound=14.); ok = np.isfinite(d); j = np.where(ok, j, 0); e = p[:, None] - c[j]; ok &= (np.abs((e * t[j]).sum(2)) < STEP) & (np.abs((e * n[j]).sum(2)) < w[j] / 2) & (h[j] - r['h'][:, None] > 4.6) & (h[j] - r['h'][:, None] < 9) & (l[j] == 0); hit += ok.any(1)
+        k = (near_(hit > 0, 3) > 0) & (r['lev'] == 0) & (near_(r['lev'] == -1, 41) > 0); add += int(k.sum()); r['lev'][k] = -1
+    say(add * STEP, 'm more of road under cover, below another road')
     say('km on the ground, on decks, covered:', [round(sum((r['lev'] == l).sum() for r in R) * STEP / 1e3, 1) for l in (0, 1, -1)])
     # decks: laser cells and road cells, joined where they touch at the same height
     m = P['k'] == 17; p, z = P['p'][m].astype('f8'), P['z'][m].astype('f8'); q = np.round(p).astype(int); m = (q[:, 0] >= X0) & (q[:, 0] <= X1) & (q[:, 1] >= Y0) & (q[:, 1] <= Y1); q, z = q[m], z[m]; c = (q[:, 1] - Y0) * NX + q[:, 0] - X0; o = np.lexsort((z, c)); c, z = c[o], z[o]; b = np.r_[True, (np.diff(c) > 0) | (np.diff(z) > 1.2)]; gid = np.cumsum(b) - 1; cnt = np.bincount(gid); cell = c[b]; med = np.bincount(gid, z) / cnt; ok = (cnt >= 2) & (med - G0.ravel()[cell] > .8); A = [cell[ok]], [med[ok]], [np.full(ok.sum(), .01)]
@@ -73,7 +100,9 @@ def main():
     for l in np.argsort(-size):
         if size[l] < 60: break
         k = lab == l; x, y = C[k] % NX + X0, C[k] // NX + Y0; h, w = H[k], W[k]; dup = np.diff(np.sort(C[k])) == 0; o = np.array([x.min() - 3, y.min() - 3]); sh = (y.max() - o[1] + 4, x.max() - o[0] + 4); g = np.zeros(sh); v = np.zeros(sh); g[y - o[1], x - o[0]] = h; v[y - o[1], x - o[0]] = w; have = v > 0; mask = cv2.morphologyEx(have.astype('u1'), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))) > 0; mask = cv2.morphologyEx(mask.astype('u1'), cv2.MORPH_OPEN, np.ones((3, 3))) > 0
-        idx = distance_transform_edt(~have, return_distances=False, return_indices=True); full = g[tuple(idx)]; soft = gaussian_filter(np.where(have, full, 0), 1.5) / np.maximum(gaussian_filter(have.astype(float), 1.5), 1e-6); a = np.clip(v / .4, 0, 1); full = np.where(have, a * full + (1 - a) * np.where(have, soft, full), full); D.append(dict(o=o, h=full.astype('f4'), m=mask, road=v > .015, twice=int(dup.sum())))
+        idx = distance_transform_edt(~have, return_distances=False, return_indices=True); full = g[tuple(idx)]; soft = gaussian_filter(np.where(have, full, 0), 1.5) / np.maximum(gaussian_filter(have.astype(float), 1.5), 1e-6); a = np.clip(v / .4, 0, 1); full = np.where(have, a * full + (1 - a) * np.where(have, soft, full), full); rd = v > .015
+        if rd.any(): dr, ir = distance_transform_edt(~rd, return_indices=True); fr = full[ir[0], ir[1]]; a = np.clip((4. - dr) / 1.5, 0, 1) * (np.abs(fr - full) < .8); full = np.where(rd, full, full * (1 - a) + gaussian_filter(np.where(dr < 6, fr, full), 1.) * a)         # past the seal a deck goes on as the road does, not as the laser's odd points
+        D.append(dict(o=o, h=full.astype('f4'), m=mask, road=v > .015, twice=int(dup.sum())))
     say(len(D), 'decks of', round(sum(d['m'].sum() for d in D) / 1e4, 1), 'hectares; biggest', [int(d['m'].sum()) for d in D[:8]], 'cells doubled inside one deck:', sum(d['twice'] for d in D))
     # ground: the roads' own shape, eased into the land over 3 m past the seal
     S, V, B, BH = np.zeros(NX * NY), np.zeros(NX * NY), np.zeros(NX * NY), np.zeros(NX * NY); rib = [q for r in R for q in parts(r, r['lev'] == 0, 1.5)]              # stretch by stretch: a road can lie beside itself, and one stretch names a place only once
@@ -83,6 +112,7 @@ def main():
     m = V > 0; road = m.reshape(NY, NX); RH = np.where(m, S / np.maximum(V, 1e-9), 0).reshape(NY, NX); dist, idx = distance_transform_edt(~road, return_indices=True); near = dist < 6; diff = (RH - G0)[idx[0], idx[1]]; f = np.clip(1 - dist / 3, 0, 1); f = f * f * (3 - 2 * f); small = np.abs(diff) < .6; G = np.where(road, RH, np.where(near & small, G0 + diff * f, G0)).astype('f4'); say('ground: roads moved it by', round(float(np.abs((RH - G0)[road]).mean()) * 100, 1), 'cm on average')
     for d in D:                                     # a deck comes in to land at the ground's own height
         y, x = np.nonzero(d['m']); a, b = y + d['o'][1] - Y0, x + d['o'][0] - X0; k = (a >= 0) & (a < NY) & (b >= 0) & (b < NX); y, x, a, b = y[k], x[k], a[k], b[k]; k = (np.abs(d['h'][y, x] - G[a, b]) < .3) & road[a, b]; d['h'][y[k], x[k]] = G[a[k], b[k]]
+    D = tidy(D, G, road, R)
     under = np.zeros((NY, NX), bool)                # where the ground steps up onto a roof over a covered road: the mouth, to be left open
     for r in R: i, _, _ = ribbon(r, near_(r['lev'] == -1, 5) > 0, .8); under.ravel()[i] = True
     np.savez(DATA / 'layers.npz', G=G, road=road, under=under, G0=G0); pickle.dump(D, open(DATA / 'decks.pkl', 'wb')); pickle.dump(R, open(DATA / 'roads2.pkl', 'wb'))

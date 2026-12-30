@@ -22,6 +22,17 @@ def seal(r):
 SLW = cat(seal)
 
 
+def turnland():
+    """1 where the ground belongs to a made-up turnaround: the photo shows the real motorway there, lines and all."""
+    f = DATA / 'turnland.npy'; src = DATA / 'roads2.pkl'
+    if not f.exists() or f.stat().st_mtime < src.stat().st_mtime:
+        t = cat(lambda r: np.array([N[o]['name'].startswith('Turn') for o in r['own']])); m = np.ones((NY, NX), 'u1'); c = np.round(SC[t] - (X0, Y0)).astype(int); c = c[((c >= 0) & (c < (NX, NY))).all(1)]; m[c[:, 1], c[:, 0]] = 0; d = cv2.distanceTransform(m, cv2.DIST_L2, 5); np.save(f, np.clip((62 - d) / 14, 0, 1).astype('f4'))
+    return np.load(f)
+
+
+TURNLAND = turnland()
+
+
 def within(p, z, margin=0., skip=None, lanes=False, rank=None, k=28, flat=.8, only=None):
     """Which points lie on the seal of some road at their own height. margin > 0: that far outside too; skip: road index of each point, not to count; rank: only roads that outrank it."""
     d, j = TREE.query(p, k, distance_upper_bound=13.); ok = np.isfinite(d); j = np.where(ok, j, 0); e = p[:, None] - SC[j]; u, v = (e * ST[j]).sum(2), (e * SN[j]).sum(2); h = SH[j] + SG[j] * u + SX[j] * v; ok &= (np.abs(u) < STEP * .75) & (np.abs(v) < (SLW if lanes else SW)[j] / 2 + margin) & (np.abs(h - z[:, None]) < flat)
@@ -74,10 +85,27 @@ def paint(x0, y0, w, h, res, d=None):
         c = np.zeros((int(h) + 5, int(w) + 5), 'f4'); a, b = int(np.floor(x0)) - 2, int(np.floor(y0 - h)) - 2
         for q in D: _over(c, a, b, q)
         c = cv2.remap(cv2.dilate(c, np.ones((3, 3))), (X - a).astype('f4'), (Y - b).astype('f4'), cv2.INTER_LINEAR)[..., None]; bare = np.stack([78 + 9 * soft(X, Y, .9, 4), 72 + 8 * soft(X, Y, .9, 4), 62 + 7 * soft(X, Y, .9, 4)], -1); im = im * (1 - c) + bare * c
-    m = ribbons(x0, y0, n, res, (0,) if d is None else (0, 1), (lambda p: deck(d, p)) if d is not None else None)
-    if m.any():                                            # new seal: dark, with the slow light and dark of the photo, a little paler where nobody drives
-        g = im.mean(2); s = 2.5 / res; b = cv2.GaussianBlur(np.minimum(g, 110) * m, (0, 0), s) / np.maximum(cv2.GaussianBlur(m, (0, 0), s), 1e-3); f = (b / 66).clip(.88, 1.14); v = 63 * f * (1 + .035 * soft(X, Y, 1.7, 1) + .03 * soft(X, Y, .28, 2)); road = np.stack([v * .985, v, v * 1.02], -1); im = im * (1 - m[..., None]) + road * m[..., None]
+    if d is None:
+        t = cv2.remap(TURNLAND, (X - X0).astype('f4'), (Y - Y0).astype('f4'), cv2.INTER_LINEAR, borderValue=0)[..., None]
+        if t.any(): v = 1 + .13 * soft(X, Y, 6., 5) + .09 * soft(X, Y, .5, 6); im = im * (1 - t) + np.stack([88 * v, 98 * v, 58 * v], -1) * t
+    m = ribbons(x0, y0, n, res, (0,) if d is None else (0, 1), (lambda p: deck(d, p)) if d is not None else None, grow=.75)
+    if m.any():                                            # new seal: dark, with the slow light and dark of the photo and the marks of traffic
+        g = im.mean(2); s = 2.5 / res; b = cv2.GaussianBlur(np.minimum(g, 110) * m, (0, 0), s) / np.maximum(cv2.GaussianBlur(m, (0, 0), s), 1e-3); f = (b / 66).clip(.88, 1.14); v = 63 * f * (1 + .035 * soft(X, Y, 1.7, 1) + .03 * soft(X, Y, .28, 2)) * worn(X, Y, res, d, m); road = np.stack([v * 1.0, v, v * .99], -1); im = im * (1 - m[..., None]) + road * m[..., None]
     return im.clip(0, 255).astype('u1')
+
+
+def worn(X, Y, res, d, m):
+    """What traffic and road crews leave: an oily strip down the middle of a lane, wheel tracks, patches with tarred edges, seams between lanes, joints across decks, tar over cracks, black rubber on the turnarounds. Places are made up."""
+    st = max(int(round(.5 / res)), 1); xs, ys = X[::st, ::st], Y[::st, ::st]; q = np.c_[xs.ravel(), ys.ravel()].astype(float); mm = m[::st, ::st].ravel() > 0; j = np.zeros(len(q), int)
+    if not mm.any(): return np.ones(X.shape, 'f4')
+    dd, jj = TREE.query(q[mm], 10); lv = SL[jj]; bad = (np.abs(((q[mm][:, None] - SC[jj]) * SN[jj]).sum(2)) > SW[jj] / 2 + 1.) | ((lv != 0) if d is None else (np.abs(deck(d, SC[jj].reshape(-1, 2)).reshape(jj.shape) - SH[jj]) > 1.)); j[mm] = jj[np.arange(len(jj)), np.argmin(np.where(bad, 1e6, 0) - RANK[jj] * 10. + dd, 1)]; J = cv2.resize(j.reshape(xs.shape).astype('f4'), (X.shape[1], X.shape[0]), interpolation=cv2.INTER_NEAREST).astype(int)
+    ex, ey = X - SC[J, 0], Y - SC[J, 1]; v = ex * SN[J, 0] + ey * SN[J, 1]; s = SI[J] * STEP + ex * ST[J, 0] + ey * ST[J, 1]; lw = SLW[J] / SLAN[J]; u = (v + SLW[J] / 2) / lw; inl = (u > 0) & (u < SLAN[J]); k = np.floor(u).astype(int); a = (u - k - .5) * lw; r = SR[J]
+    h = lambda *w: (np.sin(sum(np.asarray(x) * c for x, c in zip(w, (12.9898, 78.233, 37.719)))) * 43758.5453) % 1.
+    f = np.ones(X.shape, 'f4') * (1 + .10 * (h(r, 3) - .5)); f *= np.where(inl, 1 - .11 * np.exp(-(a / .38) ** 2) + .05 * (np.exp(-((np.abs(a) - .82) / .24) ** 2)), 1.07 + .04 * soft(X, Y, .9, 7)) * (1 + .03 * soft(X, Y, 4., 8))
+    L = 9. + 22. * h(r, k, 5); c = np.floor(s / 47. + h(r, k)); p0 = (s / 47. + h(r, k) - c) * 47.; has = inl & (h(r, k, c) < .16); e = np.minimum(np.minimum(p0 - 4., 4. + L - p0), lw / 2 - .12 - np.abs(a)); f = np.where(has & (e > 0), f * (.80 + .34 * h(c, k, r)), f); f = np.where(has & (np.abs(e) < .07), f * .62, f)
+    seam = inl & (np.abs(a - lw / 2 + .2) < .07) & (soft(X, Y, 9., 9) > -.1); f = np.where(seam, f * .84, f); cr = np.abs(soft(X, Y, 1.1, 11)) < .035; f = np.where(cr & (soft(X, Y, 14., 12) > 1.35), f * .74, f)
+    if d is not None: f = np.where((s % 32.) < .16, f * .5, f); f = np.where(np.abs(s % 32. - .4) < .22, f * 1.18, f)
+    turn = TURNLAND[np.round(Y - Y0).astype(int).clip(0, NY - 1), np.round(X - X0).astype(int).clip(0, NX - 1)]; tr = np.clip(cv2.remap(np.tile(noise(13), (2, 2)), ((v / .055 + 3 * np.sin(s / 17.)) % 512).astype('f4'), ((s / 9.) % 512).astype('f4'), cv2.INTER_LINEAR) - .8, 0, 1.3); return (f * (1 - .40 * tr * turn)).astype('f4').clip(.4, 1.4)
 
 
 def _over(c, a, b, q):
