@@ -7,6 +7,7 @@ I=C:/Data/spaghetti-nz/to_convert; mkdir -p $I; rm -rf "$I/$T"; cp -r out/ac/$T 
 if [ -n "${LAPTOP:-}" ]; then bash C:/py/tools/laptop_convert/laptop_convert.sh $I/$T $B $T; else nice -n 15 "$C" track $I/$T $B --id $T > out/conv.log 2>&1; fi || { echo "convert failed"; tail -8 out/conv.log; exit 1; }
 PYTHONUTF8=1 nice -n 15 /c/py/shared/Scripts/python.exe src/evo_look.py fresh || { echo "look failed"; exit 1; }
 PYTHONUTF8=1 /c/py/shared/Scripts/python.exe src/cams_awake.py $B/$T && PYTHONUTF8=1 /c/py/shared/Scripts/python.exe src/cams_check.py $B/$T || { echo "cameras not set"; exit 1; }          # F3 cameras follow the car
+PYTHONUTF8=1 /c/py/shared/Scripts/python.exe src/limits.py $B/$T || { echo "limits not written"; exit 1; }          # the converter widens the drivers' limits in places
 PYTHONUTF8=1 /c/py/shared/Scripts/python.exe src/zones.py cut || { echo "pit zones failed"; exit 1; }
 nice -n 15 "$C" check-track $B/$T "$G" > out/conv_check.log 2>&1 & nice -n 15 "$C" game-check $B/$T "$G" --rules-only > out/conv_game.log 2>&1 & wait
 tail -12 out/conv_check.log | cut -c1-300; echo ---; tail -12 out/conv_game.log | cut -c1-300
