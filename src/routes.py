@@ -49,8 +49,14 @@ def pitline(W):
     P = np.array(W.PITS); s = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; q = np.arange(0, s[-1], 1.); p = G1(np.c_[np.interp(q, s, P[:, 0]), np.interp(q, s, P[:, 1])], 1.8, axis=0, mode='nearest'); return p, W.ground(p)
 
 
-def pitlane(W, D):
-    p, z = pitline(W); A = W.ax(np.c_[p, z]); n = len(p); ds = np.r_[0, np.linalg.norm(np.diff(A, axis=0), axis=1)]; f = np.gradient(A, axis=0); f /= np.linalg.norm(f, axis=1)[:, None]; Q = np.zeros(n, [('p', '<3f4'), ('d', '<f4'), ('i', '<i4')]); Q['p'] = A + (0, .35, 0); Q['d'] = np.cumsum(ds); Q['i'] = np.arange(n)
+def onto(p, z, L, ground):
+    """The pit line carried on over to the driving line L and 4 m along it: the original game's drivers do not leave their boxes if it ends short (6.5 m here)."""
+    from scipy.interpolate import CubicHermiteSpline
+    p, z = p[:-6], z[:-6]; k = int(np.hypot(*(L - p[-1]).T).argmin()); s = np.r_[0, np.cumsum(np.hypot(*np.diff(np.roll(L, -k, 0)[:40], axis=0).T))]; at = lambda v, q: np.interp(v, s, np.roll(q, -k, 0)[:40]); e = lambda v: np.array([at(v, L[:, 0]), at(v, L[:, 1])]); u = p[-1] - p[-4]; u /= np.hypot(*u); m = s[11]; w = e(m + 1) - e(m - 1); w /= np.hypot(*w); g = np.hypot(*(e(m) - p[-1])); q = CubicHermiteSpline([0, g], [p[-1], e(m)], [u, w])(np.linspace(0, g, int(g) + 1)[1:]); q = np.vstack([q, [e(v) for v in np.linspace(m, s[13], 5)[1:]]]); return np.vstack([p, q]), np.r_[z, ground(q)]
+
+
+def pitlane(W, D, road=None):
+    p, z = pitline(W); p, z = onto(p, z, *road) if road else (p, z); A = W.ax(np.c_[p, z]); n = len(p); ds = np.r_[0, np.linalg.norm(np.diff(A, axis=0), axis=1)]; f = np.gradient(A, axis=0); f /= np.linalg.norm(f, axis=1)[:, None]; Q = np.zeros(n, [('p', '<3f4'), ('d', '<f4'), ('i', '<i4')]); Q['p'] = A + (0, .35, 0); Q['d'] = np.cumsum(ds); Q['i'] = np.arange(n)
     X = np.array([[14., 1, 0, 0, 200., 2., 2., 0, 0, 0, 1, 0, ds[i], *f[i], 0, 0] for i in range(n)], '<f4'); (D / 'ai/pit_lane.ai').write_bytes(struct.pack('<4i', 7, n, int(ds.sum() / 14 * 1000), 0) + Q.tobytes() + struct.pack('<i', n) + X.tobytes() + W.a.near_points(Q['p']))
 
 
@@ -94,7 +100,7 @@ def layout(W, stem, name, path):
         for i in range(n - 2, -1, -1): v[i] = min(v[i], np.sqrt(v[i + 1] ** 2 + 13 * ds[i + 1]))
     acc = np.gradient(v ** 2 / 2) / np.maximum(ds, .5); X = np.array([[v[i], acc[i] > -.5, np.clip(-acc[i] / 9, 0, 1), 0, q['radius'], q['sides_0'], q['sides_1'], q['camber'], q['direction'], *[q['normal'][c] for c in 'xyz'], ds[i], *[q['forwardVector'][c] for c in 'xyz'], 0, q['grade']] for i, q in enumerate(pay)], '<f4'); sec = float((ds[1:] / v[1:]).sum()); UI = D / 'ui' / stem; D = D / stem; [k.mkdir(parents=True, exist_ok=True) for k in (D / 'ai', D / 'data', UI)]
     def ai(name, m): Q = np.zeros(m, [('p', '<3f4'), ('d', '<f4'), ('i', '<i4')]); Q['p'] = A[:m] + (0, .35, 0); Q['d'] = S[:m]; Q['i'] = np.arange(m); (D / 'ai' / name).write_bytes(struct.pack('<4i', 7, m, int(sec * 1000), 0) + Q.tobytes() + struct.pack('<i', m) + X[:m].tobytes() + a.near_points(Q['p']))
-    ai('fast_lane.ai', n); pitlane(W, D)
+    ai('fast_lane.ai', n); pitlane(W, D, (p, W.ground) if os.environ.get('ORIGINAL') and drift else None)
     if os.environ.get('ORIGINAL') and not drift: k = np.arange(PARK[0] - 6, PARK[-1] + 25); m = len(k); Q = np.zeros(m, [('p', '<3f4'), ('d', '<f4'), ('i', '<i4')]); Q['p'] = A[k] + (0, .35, 0); Q['d'] = S[k] - S[k[0]]; Q['i'] = np.arange(m); (D / 'ai/pit_lane.ai').write_bytes(struct.pack('<4i', 7, m, int((ds[k[1:]] / v[k[1:]]).sum() * 1000), 0) + Q.tobytes() + struct.pack('<i', m) + X[k].tobytes() + a.near_points(Q['p']))          # no pit lane there: a piece of the driving line beside the places
     def spot(i, o, up, turn=0.): i = i % n; c_, s_ = np.cos(np.radians(turn)), np.sin(np.radians(turn)); d_ = t[i] * c_ + N[i] * s_; f = np.r_[d_, (z[(i + 2) % n] - z[i - 2]) / 8]; f = np.array([f[0], f[2], -f[1]]); f /= np.linalg.norm(f); l = np.array([-d_[1], 0, -d_[0]]); u = np.cross(f, l); q = p[i] + N[i] * o; return np.array([[*l, 0], [*u, 0], [*f, 0], [*ax(np.array([[*q, z[i] + x[i] * o]]))[0] + (0, up, 0), 1]])
     E = [(f'AC_{k}_{j}', spot(-6 - 5 * (j // 3), (-3.5, 0., 3.5)[j % 3], .3) if drift else spot(-6 - 4 * j, (1.9, -1.9)[j % 2], .3)) for k in ('START', 'PIT') for j in range(24)] + [('AC_HOTLAP_START_0', spot(-60, 0., .3))]; E = [e for e in E if '_PIT_' not in e[0]] + (boxes(W) if drift else [(f'AC_PIT_{j}', spot(i, edge[i] - 1.4, .3, -22.)) for j, i in enumerate(PARK)])

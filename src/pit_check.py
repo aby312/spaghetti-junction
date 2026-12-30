@@ -16,13 +16,14 @@ def inside(q, p, f): e = q - p; return ((np.abs(e @ f) < 2.35) & (np.abs(e @ np.
 for lay in ('grafton', 'freeroam'):
     dm = check_ac.read(D / f'start_{lay}.kn5')[3]; B = [(M[3, [0, 2]] * (1, -1), M[2, [0, 2]] * (1, -1) / np.hypot(*M[2, [0, 2]]), M[3, 1]) for k, M in sorted(dm.items(), key=lambda q: int(q[0].split('_')[-1]) if q[0].split('_')[-1].isdigit() else 0) if '_PIT_' in k]; L, R = ai(D / lay / 'ai/pit_lane.ai'), ai(D / lay / 'ai/fast_lane.ai'); K = cKDTree(L[:, :2]); print(lay, len(B), 'boxes')
     P = np.array([b[0] for b in B]); say(cKDTree(P).query(P, 2)[0][:, 1].min() > 8.2, f'nearest two boxes {cKDTree(P).query(P, 2)[0][:, 1].min():.1f} m apart'); say(K.query(P)[0].max() < 11, f'boxes {K.query(P)[0].min():.1f} to {K.query(P)[0].max():.1f} m from the pit line')
+    X = np.frombuffer((D / lay / 'ai/pit_lane.ai').read_bytes(), '<f4', len(L) * 18, 16 + 20 * len(L) + 4).reshape(-1, 18); g = [np.hypot(*(R[:, :2] - L[i, :2]).T).min() for i in (0, -1)]; say(max(g) < 1.1, f'pit line begins and ends {g[0]:.1f} and {g[1]:.1f} m from the driving line'); say(not (X[:, 2] > 0).any() and (X[:5, 1] == 1).all(), 'no brake in the pit line, throttle at its start'); s_ = np.diff(L, axis=0); say(np.abs(s_[:, 2] / np.linalg.norm(s_, axis=1)).max() < .12 and .3 < np.linalg.norm(s_, axis=1).min() and np.abs(np.diff(s_[:, 2])).max() < .08, f'pit line without jumps: {np.linalg.norm(s_, axis=1).min():.1f} to {np.linalg.norm(s_, axis=1).max():.1f} m between points')
     if lay == 'grafton':
         on = [np.isfinite(PIT(np.c_[car(p, f), np.full(45, h)], -1., 1.)).all() for p, f, h in B]; say(all(on), f'{sum(on)} of {len(B)} boxes wholly on pit surface'); s = np.isfinite(PIT(L, -1., .6)); k = np.flatnonzero(s); say(len(k) and s[k[0]:k[-1] + 1].all(), f'pit surface along the line from {k[0]} to {k[-1]} m of {len(L)}, in one piece; its ends {np.hypot(*(R[:, :2] - L[k[0], :2]).T).min():.0f} and {np.hypot(*(R[:, :2] - L[k[-1], :2]).T).min():.0f} m from the driving line')
     for l2 in ('freeroam', 'grafton'):
         r = ai(D / l2 / 'ai/fast_lane.ai'); t = np.roll(r, -1, 0)[:, :2] - np.roll(r, 1, 0)[:, :2]; t /= np.hypot(*t.T)[:, None]; q = np.concatenate([np.c_[r[:, :2] + np.c_[-t[:, 1], t[:, 0]] * o, r[:, 2]] for o in np.arange(-6, 6.1, 1.)]); lay == 'grafton' and say(not np.isfinite(PIT(q, -1.5, 1.)).any(), f'no pit surface within 6 m of the {l2} driving line')
     worst = 99.; hit = []; wall = 99.; hole = 0; turn = 0.
     for j, (p, f, h) in enumerate(B):
-        i = int(K.query(p)[1]); pos, d = p.copy(), f.copy(); end = min(len(L) - 1, i + (110 if lay == 'grafton' else 40)); step = 0
+        i = int(K.query(p)[1]); pos, d = p.copy(), f.copy(); end = len(L) - 3 if lay == 'grafton' else min(len(L) - 1, i + 40); step = 0
         while step < 700:                                   # like a driver: aims at the line 7 m ahead, turns at most on a 6.5 m radius
             step += 1; i = max(i, i + int(np.hypot(*(L[i:i + 12, :2] - pos).T).argmin())); 
             if i >= end: break
