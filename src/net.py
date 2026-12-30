@@ -57,10 +57,23 @@ def choose(W):
 def turnarounds(N):
     """Made up, not real: where a motorway leaves the map its two carriageways are joined by a loop to the right, so nobody has to stop. The way back runs where the real other carriageway is."""
     g = graph(N); P = {n: p for w in N for n, p in ((w['n'][0], w['p'][0]), (w['n'][-1], w['p'][-1]))}; I = [n for n in g if g.in_degree(n) == 0]; out = []; u = lambda a: a / np.hypot(*a)
+    def reach(n, end):
+        """The last 700 m of road before an end, or the first after a start, every 10 m, in the direction of travel."""
+        q, L = np.zeros((0, 2)), 0.
+        while L < 700:
+            c = [w for w in N if w['n'][-1 if end else 0] == n and w['kind'] == 'motorway']
+            if not c: break
+            w = max(c, key=lambda w: w['lanes']); q = np.vstack([w['p'], q[1:]] if end else [q[:-1], w['p']]); n = w['n'][0 if end else -1]; L = np.hypot(*np.diff(q, axis=0).T).sum()
+        s = np.r_[0, np.cumsum(np.hypot(*np.diff(q, axis=0).T))]; t = np.arange(0, s[-1], 10.) if not end else s[-1] - np.arange(0, s[-1], 10.)[::-1]; return np.c_[np.interp(t, s, q[:, 0]), np.interp(t, s, q[:, 1])]
+    def beside(q, p):
+        """How far p is to the right of the line q, where, and q moved over by that."""
+        t = np.gradient(q, axis=0); t /= np.hypot(*t.T)[:, None]; r = np.c_[t[:, 1], -t[:, 0]]; k = int(np.argmin(np.hypot(*(q - p).T))); d = float((p - q[k]) @ r[k]); return d, k, q + r * d
     for o in [n for n in g if g.out_degree(n) == 0]:
-        i = min(I, key=lambda n: np.hypot(*(P[n] - P[o]))); a, b = next(w for w in N if w['n'][-1] == o), next(w for w in N if w['n'][0] == i); far = lambda q, e: q[np.argmax(np.hypot(*(q - e).T) > min(25, np.hypot(*(q[-1] - e)) - .1))]
-        d, e = u(P[o] - far(a['p'][::-1], P[o])), u(far(b['p'], P[i]) - P[i]); right = np.array([d[1], -d[0]]); f = max(0, (P[i] - P[o]) @ d) + 30; A = P[o] + d * f; k = f - (P[i] - P[o]) @ d; B = P[i] - e * k; sep = (B - A) @ right; R = max(sep / 2, 17.); C = (A + B) / 2 + d * (R + 14); t = np.radians(np.linspace(205, -25, 24)); ring = C + R * (np.cos(t)[:, None] * right + np.sin(t)[:, None] * d)
-        p = np.vstack([P[o] + d * np.linspace(0, f, 8)[:, None], ring, B + e * np.linspace(0, k, max(int(k / 10), 3))[:, None]]); out.append(dict(id=-len(out) - 1, kind='motorway_link', p=p, n=[o] + [f't{o}_{j}' for j in range(len(p) - 2)] + [i], one=True, lanes=2, layer=0, bridge=False, tunnel=False, name='Turnaround (made up)', ref='', to='', speed='50')); print('turnaround at', P[o].round().tolist(), round(float(np.hypot(*np.diff(p, axis=0).T).sum())), 'm, carriageways', round(float(sep), 1), 'm apart')
+        i = min(I, key=lambda n: np.hypot(*(P[n] - P[o]))); a, b = reach(o, True), reach(i, False); d1, k1, back = beside(a, P[i]); d2, k2, on = beside(b, P[o])
+        if k1 < len(a) - 2: go, home, sep = P[o][None], np.vstack([back[k1 + 1:][::-1], P[i]]), d1             # the way in starts further back: return beside our own road
+        else: go, home, sep = np.vstack([P[o], on[:k2][::-1]]), P[i][None], d2                                # it starts further on: go on beside it
+        A, B = go[-1], home[0]; d = u(go[-1] - go[-2]) if len(go) > 1 else u(a[-1] - a[-3]); right = np.array([d[1], -d[0]]); sep = (B - A) @ right; R = max(sep / 2, 17.); C = (A + B) / 2 + d * (R + 24); t = np.radians(np.linspace(195, -15, 22)); ring = C + R * (np.cos(t)[:, None] * right + np.sin(t)[:, None] * d)
+        p = np.vstack([go, ring, home]); assert sep > 5, sep; out.append(dict(id=-len(out) - 1, kind='motorway_link', p=p, n=[o] + [f't{o}_{j}' for j in range(len(p) - 2)] + [i], one=True, lanes=2, layer=0, bridge=False, tunnel=False, name='Turnaround (made up)', ref='', to='', speed='50')); print('turnaround at', P[o].round().tolist(), round(float(np.hypot(*np.diff(p, axis=0).T).sum())), 'm, carriageways', round(float(sep), 1), 'm apart')
     return N + out
 
 
