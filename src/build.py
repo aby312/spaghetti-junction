@@ -3,7 +3,7 @@ Writer and materials come from the Scenic Drive project (C:/Projects/scenic-driv
 import json, pathlib, struct, sys, time
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, str(pathlib.Path(__file__).parent)); from world import *; from paths import OUT, ID, NAME
-OUT_ = OUT; HERE = [m for m in ('paths', 'layers', 'roads', 'points') if m in sys.modules]; KEEP = {m: sys.modules.pop(m) for m in HERE}
+OUT_ = OUT; HERE = [m for m in ('paths', 'layers', 'roads', 'points') if m in sys.modules]; KEEP = {m: sys.modules.pop(m) for m in HERE}; sys.modules['layers_'] = KEEP['layers']
 sys.path.insert(0, 'C:/Projects/scenic-drive-nz/src'); sys.argv = sys.argv[:1]; import ac as a, game as g
 import triangle
 from scipy.ndimage import gaussian_filter1d as G1
@@ -93,12 +93,22 @@ def land():
     """The ground as triangles, fine where it is rough or a road, coarse where it is even; a picture for each 128 m."""
     H = G.copy()
     for d in D:                                            # where a deck comes in to land it lies on top
-        y, x = np.nonzero(d['m']); yy, xx = y + d['o'][1] - Y0, x + d['o'][0] - X0; k = (yy >= 0) & (yy < NY) & (xx >= 0) & (xx < NX); y, x, yy, xx = y[k], x[k], yy[k], xx[k]; k = np.abs(d['h'][y, x] - H[yy, xx]) < .35; H[yy[k], xx[k]] = d['h'][y, x][k] - .06
+        y, x = np.nonzero(d['m']); yy, xx = y + d['o'][1] - Y0, x + d['o'][0] - X0; k = (yy >= 0) & (yy < NY) & (xx >= 0) & (xx < NX); y, x, yy, xx = y[k], x[k], yy[k], xx[k]; deep = cv2.distanceTransform(np.pad(d['m'].astype('u1'), 1), cv2.DIST_L2, 5)[1:-1, 1:-1][y, x]; k = np.abs(d['h'][y, x] - H[yy, xx]) < .35; H[yy[k], xx[k]] = d['h'][y, x][k] - np.clip((deep[k] - 2.) * .03, 0, .06)
     dist = cv2.distanceTransform((~ROAD).astype('u1'), cv2.DIST_L2, 5); keep = np.zeros(H.shape, bool); keep[::32, ::32] = True; keep[-1, ::32] = keep[::32, -1] = keep[-1, -1] = True; tol = np.where(dist < 1.5, .02, np.where(dist < 30, .15, np.where(dist < 150, .4, 1.2)))
     for l in (16, 8, 4, 2, 1):
         c = H[::2 * l, ::2 * l]; ny, nx = H[::l, ::l].shape; y, x = np.mgrid[0:ny, 0:nx] / 2; q = map_coordinates(c, [y.clip(0, c.shape[0] - 1), x.clip(0, c.shape[1] - 1)], order=1); keep[::l, ::l] |= np.abs(H[::l, ::l] - q) > tol[::l, ::l]
-    keep[::2, ::2] |= ROAD[::2, ::2]; edge = cv2.morphologyEx(ROAD.astype('u1'), cv2.MORPH_GRADIENT, np.ones((3, 3))) > 0; keep |= edge; keep[::8, ::8] |= dist[::8, ::8] < 60; y, x = np.nonzero(keep); p = np.c_[x + X0, y + Y0].astype(float); T = Delaunay(p + np.random.default_rng(0).uniform(-1e-4, 1e-4, p.shape)).simplices; z = H[y, x]; c = p[T].mean(1); i = tuple(np.round(c[:, ::-1] - (Y0, X0)).astype(int).T); hi = z[T].max(1) - z[T].min(1); T = T[~(UNDER[i] & (hi > 1.8))]; c = p[T].mean(1); i = tuple(np.round(c[:, ::-1] - (Y0, X0)).astype(int).T); road = ROAD[i]; lap(f'ground: {len(p)} points, {len(T)} faces')
-    V = np.c_[p, z]; t = np.floor(c / T_).astype(int); key = (t[:, 0] + 100) * 1000 + t[:, 1] + 100; o = np.argsort(key, kind='stable'); u, s = np.unique(key[o], return_index=True); jobs = []
+    keep[::2, ::2] |= ROAD[::2, ::2]; edge = cv2.morphologyEx(ROAD.astype('u1'), cv2.MORPH_GRADIENT, np.ones((3, 3))) > 0; keep |= edge; keep[::8, ::8] |= dist[::8, ::8] < 60; y, x = np.nonzero(keep); p = np.c_[x + X0, y + Y0].astype(float); T = Delaunay(p + np.random.default_rng(0).uniform(-1e-4, 1e-4, p.shape)).simplices; z = H[y, x]; c = p[T].mean(1); i = tuple(np.round(c[:, ::-1] - (Y0, X0)).astype(int).T); hi = z[T].max(1) - z[T].min(1); floor = np.full(H.shape, np.nan)
+    from layers_ import ribbon
+    for q in R:
+        lv = q['lev'] == -1
+        if lv.any(): m, h, _ = ribbon(q, lv, .95); o = floor.ravel(); o[m] = np.fmin(o[m], h)
+    f = floor[i]; T = T[~(np.isfinite(f) & (z[T].min(1) < np.nan_to_num(f) + 4.6))]; c = p[T].mean(1); i = tuple(np.round(c[:, ::-1] - (Y0, X0)).astype(int).T); road = ROAD[i]; lap(f'ground: {len(p)} points, {len(T)} faces')
+    V = np.c_[p, z]; nn = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]); T = T[np.linalg.norm(nn, axis=1) > 1e-3] if 0 else T; steep = (np.abs(nn[:, 2]) < .5 * np.linalg.norm(nn, axis=1)) & (dist[i] < 14) & (z[T].max(1) - z[T].min(1) > 1.2)       # over 60 degrees beside a road: a retaining wall
+    if steep.any():
+        q = V[T[steep]]; hn = nn[steep][:, :2] / np.maximum(np.hypot(*nn[steep][:, :2].T), 1e-9)[:, None]; ang = np.round(np.arctan2(hn[:, 1], hn[:, 0]) / (np.pi / 8)) * np.pi / 8; al = np.c_[-np.sin(ang), np.cos(ang)]; u = (q[:, :, :2] * al[:, None]).sum(2) / 3.2; uu = np.stack([u, -q[:, :, 2] / 3.2], -1)
+        c_ = np.floor(q.mean(1)[:, :2] / 200).astype(int)
+        for k in np.unique(c_, axis=0): m = (c_ == k).all(1); put('retaining', q[m].reshape(-1, 3), np.arange(m.sum() * 3).reshape(-1, 3), uu[m].reshape(-1, 2), RIBBED, 'wall', up=True)
+    T = T[~steep]; c = c[~steep]; i = tuple(v[~steep] for v in i); road = road[~steep]; t = np.floor(c / T_).astype(int); key = (t[:, 0] + 100) * 1000 + t[:, 1] + 100; o = np.argsort(key, kind='stable'); u, s = np.unique(key[o], return_index=True); jobs = []
     for k, f in zip(u, np.split(o, s[1:])):
         x0, y1 = (k // 1000 - 100) * T_, (k % 1000 - 99) * T_; near = dist[max(y1 - T_ - Y0, 0):max(y1 - Y0, 1), max(x0 - X0, 0):max(x0 + T_ - X0, 1)].min(); jobs.append((x0, y1, f, .125 if near < 25 else .5 if near < 350 else 2.))
     soft_ = green()[i]
@@ -118,8 +128,16 @@ def outline(d):
     return out
 
 
+def depth(p, z):
+    """How thick a deck may be here: 1.35 m, less where a road runs close below, so that 4.5 m stay free."""
+    d, j = TREE.query(p, 24, distance_upper_bound=13.); ok = np.isfinite(d); j = np.where(ok, j, 0); e = p[:, None] - SC[j]; v = np.abs((e * SN[j]).sum(2)); u = np.abs((e * ST[j]).sum(2)); g = z[:, None] - SH[j] - np.abs(SX[j]) * v; ok &= (v < SW[j] / 2 + 2.) & (u < 6) & (g > 2.5); return np.clip(np.where(ok, g - 4.5, 9).min(1), .3, 1.35)
+
+
+def inlane(p, z): return within(p, z, .3, lanes=True, flat=1.3)                  # nothing solid may stand here
+
+
 RAIL = [(0., 1.05), (.28, 1.05), (.34, .35), (.42, 0.)]                        # a parapet's inner face and top; outside at 0
-BARRIER = [(.32, 0.), (.24, .3), (.13, .95), (-.13, .95), (-.24, .3), (-.32, 0.)]
+BARRIER = [(.34, -.5), (.32, 0.), (.24, .3), (.13, .95), (-.13, .95), (-.24, .3), (-.32, 0.), (-.34, -.5)]
 
 
 def decks():
@@ -132,11 +150,11 @@ def decks():
         c = p[T].mean(1); cell = np.floor((c - lo) / 256).astype(int); V = np.c_[p, z]; own = pick(d)
         for q in np.unique(cell, axis=0):
             f = (cell == q).all(1); x0, y1 = lo + q * 256 - 1 + (0, 0), lo[1] + (q[1] + 1) * 256 + 1; x0 = x0[0]; pp = p[np.unique(T[f])]; w = np.minimum(np.ceil((pp.max(0) - (x0, 0))[0] / 8) * 8, 264); y0 = pp[:, 1].min() - 1; y1 = pp[:, 1].max() + 1; h = np.ceil((y1 - y0) / 8) * 8; nm = f'd_{n}_{q[0]}_{q[1]}'; res = .125 if max(w, h) <= 256 else .25; want(nm, (float(x0), float(y1), float(w), float(h), res, n, tuple(int(2 ** round(np.log2(v / res))) for v in (w, h)))); i, inv = np.unique(T[f], return_inverse=True); put('deck', V[i], inv.reshape(-1, 3), np.c_[(V[i, 0] - x0) / w, (y1 - V[i, 1]) / h], soil(nm, nm, 'road'), 'deck', up=True)
-        air = z - ground(p) > .9; under = T[air[T].all(1)]                        # underside
-        if len(under): i, inv = np.unique(under, return_inverse=True); W_ = V[i] - (0, 0, 1.35); f = inv.reshape(-1, 3); q = ax(W_); m = np.cross(q[f[:, 1]] - q[f[:, 0]], q[f[:, 2]] - q[f[:, 0]])[:, 1] > 0; f[m] = f[m][:, ::-1]; a.solid('under', q, W_[:, :2] / 6, [(CONC2, f)], None)
+        thick = depth(p, z); air = z - ground(p) > .9; under = T[air[T].all(1)]                        # underside
+        if len(under): i, inv = np.unique(under, return_inverse=True); W_ = V[i] - np.c_[0 * z[i], 0 * z[i], thick[i]]; f = inv.reshape(-1, 3); q = ax(W_); m = np.cross(q[f[:, 1]] - q[f[:, 0]], q[f[:, 2]] - q[f[:, 0]])[:, 1] > 0; f[m] = f[m][:, ::-1]; a.solid('under', q, W_[:, :2] / 6, [(CONC2, f)], None)
         for p, hole in E:                                                          # parapets, not where the deck meets the ground
-            z = deck(d, p); fall = z - ground(p); t = np.roll(p, -1, 0) - np.roll(p, 1, 0); t /= np.hypot(*t.T)[:, None]; inn = p + np.c_[-t[:, 1], t[:, 0]] * 1.6; free = ~within(p - np.c_[-t[:, 1], t[:, 0]] * 1.2, z, 0., flat=.7); ok = (fall > .75) & free; c = np.r_[np.arange(len(p)), 0]; ok_ = ok[c]
-            for q in runs(ok_): q = c[q]; L = np.c_[p[q], z[q]]; sweep('parapet', L, [(0., -1.4), (0., 1.05)][::1] + RAIL[1:], CONC, 'wall')
+            z = G1(deck(d, p - 0 * p), 3., mode='wrap'); fall = z - ground(p); th = G1(depth(p, z), 4., mode='wrap'); t = np.roll(p, -1, 0) - np.roll(p, 1, 0); t /= np.hypot(*t.T)[:, None]; inn = p + np.c_[-t[:, 1], t[:, 0]] * 1.6; free = ~within(p - np.c_[-t[:, 1], t[:, 0]] * 1.2, z, 0., flat=.7); ok = (fall > .75) & free & ~inlane(p, z); c = np.r_[np.arange(len(p)), 0]; ok_ = ok[c]
+            for q in runs(ok_): q = c[q]; L = np.c_[p[q], z[q]]; sweep('parapet', L, [(0., -.3), (0., 1.05)] + RAIL[1:] + [(.42, -.25)], CONC, 'wall'); t_ = th[q]; B = np.stack([np.c_[p[q], z[q] - .28], np.c_[p[q], z[q] - t_ - .02]], 1); put('fascia', B.reshape(-1, 3), np.vstack([rows(B), rows(B)[:, ::-1]]), np.stack([np.repeat(np.arange(len(q))[:, None] * .4, 2, 1), np.repeat([[0, .35]], len(q), 0)], -1).reshape(-1, 2), CONC2)
         piers(d, own)
     lap(f'{len(D)} decks')
 
@@ -164,10 +182,10 @@ def covered():
     """Covered roads: floor, cream walls with a strip of light along the top, dark roof (Victoria Park Tunnel, and the slatted covers near Karangahape and Union Street)."""
     for r_, r in enumerate(R):
         for q in runs(r['lev'] == -1, 3):
-            q = np.arange(max(q[0] - 2, 0), min(q[-1] + 3, len(r['c']))); c, h, x, n = r['c'][q], r['h'][q], r['x'][q], r['n'][q]; w = r['w'][q] / 2 + .9; o = np.linspace(-1, 1, 7); A = np.stack([np.c_[c + n * (w * s)[:, None], h + x * w * s] for s in o], 1); lev = r['lev'][q]; A[lev != -1, :, 2] -= .05; s = q * STEP; U = np.stack([np.repeat(o[None] * .5 + .5, len(q), 0) * 2, np.repeat(s[:, None] / 8, 7, 1)], -1); a.tex('tunnel_road', paint_plain()); put('floor', A.reshape(-1, 3), rows(A), U.reshape(-1, 2), soil('tunnel_road', 'tunnel_road', 'road'), 'road', up=True)
+            q = np.arange(max(q[0] - 2, 0), min(q[-1] + 3, len(r['c']))); c, h, x, n = r['c'][q], r['h'][q], r['x'][q], r['n'][q]; w = r['w'][q] / 2 + .9; o = np.linspace(-1, 1, 7); A = np.stack([np.c_[c + n * (w * s)[:, None], h + x * w * s] for s in o], 1); lev = r['lev'][q]; A[lev != -1, :, 2] -= .03; s = q * STEP; U = np.stack([np.repeat(o[None] * .5 + .5, len(q), 0) * 2, np.repeat(s[:, None] / 8, 7, 1)], -1); a.tex('tunnel_road', paint_plain()); put('floor', A.reshape(-1, 3), rows(A), U.reshape(-1, 2), soil('tunnel_road', 'tunnel_road', 'road'), 'road', up=True)
             top_ = np.minimum(5.7, np.maximum(ground(c) - h - .4, 5.1)); inn = q[lev == -1]
             for sd in (1, -1):
-                e = c + n * (sd * w)[:, None]; z = h + x * sd * w; ok = (lev == -1) & ~within(e, z, -.3, skip=np.full(len(e), r_), flat=1.2)
+                e = c + n * (sd * w)[:, None]; z = h + x * sd * w; ok = (lev == -1) & ~within(e, z, -.3, skip=np.full(len(e), r_), flat=1.2) & ~within(e, z, .15, skip=np.full(len(e), r_), lanes=True, flat=1.2)
                 for k in runs(ok):
                     prof = [(0., 0.), (-.25 * sd, .3), (-.1 * sd, 1.)]; sweep('kerbwall', np.c_[e[k], z[k]], prof if sd < 0 else prof[::-1], CONC2, 'wall'); B = np.stack([np.c_[e[k], z[k] + .9], np.c_[e[k], z[k] + top_[k]]], 1); f = rows(B); put('tunnelwall', B.reshape(-1, 3), f if sd < 0 else f[:, ::-1], np.stack([np.repeat(s[k][:, None] / 4, 2, 1), np.repeat([[1., 0.]], len(k), 0)], -1).reshape(-1, 2), CREAM, 'wall'); m = n[k] * -sd; B = np.stack([np.c_[e[k] + m * .06, z[k] + top_[k] - 1.05], np.c_[e[k] + m * .06, z[k] + top_[k] - .85]], 1); put('lightstrip', B.reshape(-1, 3), f if sd < 0 else f[:, ::-1], np.zeros((len(k) * 2, 2)), LIGHT)
             B = np.stack([np.c_[c + n * w[:, None], h + x * w + top_], np.c_[c - n * w[:, None], h - x * w + top_]], 1)[lev == -1]; f = rows(B); q3 = ax(B.reshape(-1, 3)); m = np.cross(q3[f[:, 1]] - q3[f[:, 0]], q3[f[:, 2]] - q3[f[:, 0]])[:, 1] > 0; f[m] = f[m][:, ::-1]; put('roof', B.reshape(-1, 3), f, B.reshape(-1, 3)[:, :2] / 5, DARK)
@@ -185,13 +203,14 @@ def edges():
     c, _ = cv2.findContours(m, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
     for q in c:
         if len(q) < 24: continue
-        p = np.c_[X0 + (q[:, 0, 0] + .5) * r_, Y0 + (m.shape[0] - q[:, 0, 1] - .5) * r_]; p = G1(p, 4., axis=0, mode='wrap'); p = p[::4]; z = ground(p); j = TREE.query(p, 12, distance_upper_bound=14.)[1]; j = np.where(j < len(SC), j, 0); zz = np.abs(SH[j] - z[:, None]) < 1.5; e = np.abs(((p[:, None] - SC[j]) * SN[j]).sum(2)) - SW[j] / 2; e = np.where(zz & (SL[j] == 0), e, 99); b = e.argmin(1); near = j[np.arange(len(p)), b]; ok = SKIND[near] & (e.min(1) < 2.5) & ~within(p, z, .1, flat=1.2)
+        p = np.c_[X0 + (q[:, 0, 0] + .5) * r_, Y0 + (m.shape[0] - q[:, 0, 1] - .5) * r_]; p = G1(p, 4., axis=0, mode='wrap'); p = p[::4]; z = ground(p); j = TREE.query(p, 12, distance_upper_bound=14.)[1]; j = np.where(j < len(SC), j, 0); zz = np.abs(SH[j] - z[:, None]) < 1.5; e = np.abs(((p[:, None] - SC[j]) * SN[j]).sum(2)) - SW[j] / 2; e = np.where(zz & (SL[j] == 0), e, 99); b = e.argmin(1); near = j[np.arange(len(p)), b]; ok = SKIND[near] & (e.min(1) < 2.5) & ~within(p, z, .1, flat=1.2) & ~inlane(p, z)
         for d in D: xy = np.round(p - d['o']).astype(int); H, W = d['m'].shape; k = (xy[:, 0] >= 0) & (xy[:, 1] >= 0) & (xy[:, 0] < W) & (xy[:, 1] < H); k[k] &= d['m'][xy[k, 1], xy[k, 0]]; k[k] &= np.abs(deck(d, p[k]) - z[k]) < .9; ok &= ~k
-        ok &= ~UNDER[tuple(np.round(p[:, ::-1] - (Y0, X0)).astype(int).clip(0, (NY - 1, NX - 1)).T)]; i = np.r_[np.arange(len(p)), 0]
-        for k in runs(ok[i], 4): k = i[k]; sweep('barrier', np.c_[p[k], z[k] - .03], BARRIER[::-1], CONC, 'wall'); tot += 2. * len(k)
+        ok &= ~UNDER[tuple(np.round(p[:, ::-1] - (Y0, X0)).astype(int).clip(0, (NY - 1, NX - 1)).T)]; e_ = p - SC[near]; zr = SH[near] + SG[near] * (e_ * ST[near]).sum(1) + SX[near] * (e_ * SN[near]).sum(1); i = np.r_[np.arange(len(p)), 0]
+        if 1.6 * len(p) < 30 or abs((p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]).sum()) / 2 < 45: continue                     # a scrap between two ramps
+        for k in runs(ok[i], 6): k = i[k]; sweep('barrier', np.c_[p[k], G1(zr[k], 2., mode='nearest')], BARRIER[::-1], CONC, 'wall'); tot += 2. * len(k)
     med = 0.
     for r in range(len(R)):                                # opposite carriageways with no gap between them: one wall down the middle
-        i = np.flatnonzero((SR == r) & SKIND & (SL >= 0)); d, j = TREE.query(SC[i], 60, distance_upper_bound=24.); ok = np.isfinite(d); j = np.where(ok, j, 0); e = SC[j] - SC[i][:, None]; v = (e * SN[i][:, None]).sum(2); u = (e * ST[i][:, None]).sum(2); ok &= (np.abs(u) < 1.6) & ((ST[j] * ST[i][:, None]).sum(2) < -.8) & SKIND[j] & (v < 0) & (np.abs(SH[j] - SH[i][:, None]) < 1.) & (-v < (SW[j] + SW[i][:, None]) / 2 + .6); v = np.where(ok, v, -99); b = v.argmax(1); jj = j[np.arange(len(i)), b]; has = ok.any(1) & (SR[jj] > r); gap = v.max(1); mid = -(SW[i] / 2) + ((-gap) - SW[jj] / 2 - SW[i] / 2) * -.5; p = SC[i] + SN[i] * mid[:, None]; p = np.where(has[:, None], p, SC[i])
+        i = np.flatnonzero((SR == r) & SKIND & (SL >= 0)); d, j = TREE.query(SC[i], 60, distance_upper_bound=24.); ok = np.isfinite(d); j = np.where(ok, j, 0); e = SC[j] - SC[i][:, None]; v = (e * SN[i][:, None]).sum(2); u = (e * ST[i][:, None]).sum(2); ok &= (np.abs(u) < 1.6) & ((ST[j] * ST[i][:, None]).sum(2) < -.8) & SKIND[j] & (v < 0) & (np.abs(SH[j] - SH[i][:, None]) < 1.) & (-v < (SW[j] + SW[i][:, None]) / 2 + .6); v = np.where(ok, v, -99); b = v.argmax(1); jj = j[np.arange(len(i)), b]; has = ok.any(1) & (SR[jj] > r); gap = v.max(1); mid = -(SW[i] / 2) + ((-gap) - SW[jj] / 2 - SW[i] / 2) * -.5; p = SC[i] + SN[i] * mid[:, None]; p = np.where(has[:, None], p, SC[i]); has &= ~within(p, SH[i], -.1, lanes=True)
         for k in runs(has, 5): q = np.c_[G1(p[k], 3., axis=0, mode='nearest'), 0 * k]; q[:, 2] = top(q[:, :2], SH[i[k]]) - .03; sweep('median', q, BARRIER[::-1], CONC, 'wall'); med += STEP * len(k)
     lap(f'{tot / 1e3:.1f} km of barrier, {med / 1e3:.1f} km of it down the middle besides')
 
@@ -213,7 +232,9 @@ def lines():
         for sd in (1, -1): lay(sd * (w / 2 - .05), .15, big, lambda p, z: within(p, z, -.25, skip=np.full(len(p), r_), lanes=True))
         for L in np.unique(lan):
             for j in range(1, L): o = w * (j / L - .5); mid = both & (2 * j == L); lay(o, .12, (lan == L) & (mid | (s % 10 < 3.01)), lambda p, z: within(p, z, .2, lanes=True, rank=rank))
-    put('lines_white', np.vstack(V), np.vstack(T), np.vstack(U), WHITE, up=True, shadow=False); lap(f'{len(np.vstack(T)) // 2} pieces of paint')
+    V, T = np.vstack(V), np.vstack(T); c = np.floor(V[T].mean(1)[:, :2] / 200).astype(int)      # in blocks: a mesh is switched off by the distance to its middle
+    for n, q in enumerate(np.unique(c, axis=0)): i, inv = np.unique(T[(c == q).all(1)], return_inverse=True); put(f'lines_{n}', V[i], inv.reshape(-1, 3), np.full((len(i), 2), .5), WHITE, up=True, shadow=False)
+    lap(f'{len(T) // 2} pieces of paint')
 
 
 def lamps():
@@ -264,6 +285,11 @@ def box(p, q, w, mat, surface=None):
     A = np.stack([np.stack([p + (u * x + v * y) * w / 2, q + (u * x + v * y) * w / 2]) for x, y in c]); V = np.concatenate([A[i:i + 2].reshape(-1, 3) for i in range(4)]); T = np.vstack([np.array([[0, 1, 3], [0, 3, 2]]) + 4 * i for i in range(4)]); m = V.mean(0); nn = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]); k = ((V[T].mean(1) - m) * nn).sum(1) < 0; T[k] = T[k][:, ::-1]; put('box', V, T, np.zeros((16, 2)), mat, surface)
 
 
+def ribbed():
+    """Cream concrete with upright ribs, as beside the tunnel's ramps in the films; streaks from the rain."""
+    x = np.arange(256) / 256; rib = .5 + .5 * np.tanh(6 * np.sin(2 * np.pi * x * 5)); r_ = np.random.default_rng(3); st = cv2.GaussianBlur(r_.normal(size=(256, 256)).astype('f4'), (0, 0), sigmaX=2, sigmaY=40); st /= st.std(); im = np.array([176, 168, 146], 'f4') * (.70 + .30 * rib[None, :, None]) * (1 + .05 * st[..., None]) + r_.normal(0, 4, (256, 256, 1)); return im.clip(0, 255).astype('u1')
+
+
 def facade(k):
     """Made-up building fronts: 4 windows wide and 4 floors high."""
     r = np.random.default_rng(k); base = [(196, 190, 178), (150, 150, 148), (120, 98, 84), (205, 203, 198), (86, 98, 108), (168, 158, 140)][k]; im = np.full((256, 256, 3), base, 'f4') + r.normal(0, 4, (256, 256, 1)); glass = (52, 62, 72) if k != 4 else (74, 98, 116)
@@ -307,7 +333,7 @@ def trees(P):
 
 
 if __name__ == '__main__':
-    OUTD.mkdir(parents=True, exist_ok=True); CONC = colour('concrete', (158, 154, 145)); CONC2 = colour('concrete_dark', (128, 125, 118)); CONC3 = colour('concrete_pale', (196, 194, 188)); CREAM = colour('cream', (206, 192, 156)); LIGHT = colour('lightstrip', (255, 236, 190), glow=3.); DARK = colour('dark', (40, 40, 40)); STEEL = colour('steel', (150, 153, 155), .6); WHITE = colour('white_paint', (226, 226, 220), .8, 4); ROOF = [colour('roof_a', (118, 118, 116)), colour('roof_b', (150, 150, 148)), colour('roof_c', (104, 84, 76))]
+    OUTD.mkdir(parents=True, exist_ok=True); CONC = colour('concrete', (158, 154, 145)); CONC2 = colour('concrete_dark', (128, 125, 118)); CONC3 = colour('concrete_pale', (196, 194, 188)); CREAM = colour('cream', (206, 192, 156)); RIBBED = a.plain('ribbed', a.tex('ribbed', ribbed()), .9); LIGHT = colour('lightstrip', (255, 236, 190), glow=3.); DARK = colour('dark', (40, 40, 40)); STEEL = colour('steel', (150, 153, 155), .6); WHITE = colour('white_paint', (226, 226, 220), .8, 4); ROOF = [colour('roof_a', (118, 118, 116)), colour('roof_b', (150, 150, 148)), colour('roof_c', (104, 84, 76))]
     land(); decks(); covered(); edges(); lines(); lamps(); gantries(); town()
     painted(); import routes; E = routes.make(sys.modules[__name__]); lap('routes')
     with ThreadPoolExecutor(6) as ex: [None for _ in ex.map(lambda n: len(a.packed(n)), list(a.TEX))]

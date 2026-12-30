@@ -13,6 +13,9 @@ LANE = dict(motorway=3.5, motorway_link=3.6); PAD = dict(motorway=3.2, motorway_
 def width(w): return w['lanes'] * LANE.get(w['kind'], 3.2) + PAD.get(w['kind'], .8)
 
 
+def seal_width(N, r): return G1(np.array([N[o]['lanes'] * LANE.get(N[o]['kind'], 3.2) for o in r['own']], float), 6., mode='nearest')     # the lanes alone
+
+
 def chain(N):
     """Join pieces end to end while the way on is within 35 degrees and nobody else took it; the widest roads choose first."""
     d = lambda a, b: (b - a) / max(np.hypot(*(b - a)), 1e-9); used, nxt, prv = set(), {}, {}; starts = {}
@@ -101,10 +104,10 @@ def snap(R):
             for o in R:
                 if o is r or r['nodes'][i] not in o['all']: continue
                 j = int(np.argmin(np.hypot(*(o['c'] - r['c'][i]).T)))
-                if np.hypot(*(o['c'][j] - r['c'][i])) < 1.5 and (best is None or (0 < j < len(o['c']) - 1, len(o['c'])) > best[0]): best = (0 < j < len(o['c']) - 1, len(o['c'])), o, j
+                if np.hypot(*(o['c'][j] - r['c'][i])) < o['w'][j] / 2 + 1 and (best is None or (0 < j < len(o['c']) - 1, len(o['c'])) > best[0]): best = (0 < j < len(o['c']) - 1, len(o['c'])), o, j
             if best is None: continue
             (_, o, j), n = best, len(r['c']); ok = r['ok'] if i == 0 else r['ok'][::-1]; u = int(np.argmax(ok)) if ok.any() else n; both = not ok[:3].any() and not o['ok'][max(j - 2, 0):j + 3].any(); m = min(max(u, 20), n - 1); f = (1 - np.arange(n) / m).clip(0, 1); f = f * f * (3 - 2 * f); f = f if i == 0 else f[::-1]
-            d = o['h'][j] - r['h'][i]; side = np.sign(r['t'][i] @ o['t'][j]); near = abs(r['t'][i] @ o['t'][j]) > .8
+            e = r['c'][i] - o['c'][j]; d = o['h'][j] + o['x'][j] * (e @ o['n'][j]) - r['h'][i]; side = np.sign(r['t'][i] @ o['t'][j]); near = abs(r['t'][i] @ o['t'][j]) > .8
             if abs(d) < 3: r['h'] = r['h'] + f * d
             if near: r['x'] = r['x'] + f * (side * o['x'][j] - r['x'][i])
 
@@ -113,24 +116,26 @@ def main():
     N = pickle.load(open(DATA / 'net.pkl', 'rb')); P = np.load(DATA / 'points.npz'); T, z, k = cKDTree(P['p'].astype('f8')), P['z'].astype('f8'), P['k']; R = []
     from concurrent.futures import ProcessPoolExecutor
     C = chain(N)
-    with ProcessPoolExecutor(6, initializer=start) as ex: R = [r for r in ex.map(job, C, chunksize=2)]
+    with ProcessPoolExecutor(6, initializer=start, initargs=('--plain' in sys.argv,)) as ex: R = [r for r in ex.map(job, C, chunksize=2)]
     R = [r for r in R if r is not None]; L = sum(len(r['c']) for r in R) * STEP; q = np.concatenate([r['q'] for r in R]); ok = np.concatenate([r['ok'] for r in R]); print(len(C), 'roads', len(R), 'with heights,', round(L / 1e3, 1), 'km; seen by the laser', round(100 * ok.mean(), 1), '%; typical scatter', round(1000 * np.nanmedian(q), 1), 'mm, 95 % under', round(1000 * np.nanpercentile(q, 95), 1))
     snap(R); pickle.dump(R, open(DATA / 'roads.pkl', 'wb'))
     E = {}                                          # do the roads meet at the same height?
     for r in R:
         for i in (0, -1): E.setdefault(r['nodes'][i], []).append(r)
-    J = [(abs(r['h'][i] - o['h'][j]), np.round(r['c'][i]).tolist()) for r in R for i in (0, -1) for o in R if o is not r for j in [int(np.argmin(np.hypot(*(o['c'] - r['c'][i]).T)))] if np.hypot(*(o['c'][j] - r['c'][i])) < 1.5 and r['nodes'][i] in o['all']]
+    J = [(abs(r['h'][i] - o['h'][j] - o['x'][j] * ((r['c'][i] - o['c'][j]) @ o['n'][j])), np.round(r['c'][i]).tolist()) for r in R for i in (0, -1) for o in R if o is not r for j in [int(np.argmin(np.hypot(*(o['c'] - r['c'][i]).T)))] if np.hypot(*(o['c'][j] - r['c'][i])) < o['w'][j] / 2 + 1 and r['nodes'][i] in o['all']]
     J.sort(reverse=True); print(len(J), 'joins; step at joins: median', round(np.median([j[0] for j in J]) * 100, 1), 'cm; over 30 cm:', [(round(a, 1), b) for a, b in J if a > .3][:30])
     g = [(abs(np.gradient(r['h'], STEP)).max(), np.round(r['c'][int(abs(np.gradient(r['h'], STEP)).argmax())]).tolist()) for r in R]; print('steepest', [(round(a, 3), b) for a, b in sorted(g, reverse=True)[:12]])
 
 
-def start():
-    global N_, T_, Z_, K_, TIE_
+def start(plain=False):
+    global N_, T_, Z_, K_, TIE_, SHIFT_; f = DATA / 'shift.pkl'; SHIFT_ = pickle.load(open(f, 'rb')) if f.exists() and not plain else {}
     N_ = pickle.load(open(DATA / 'net.pkl', 'rb')); P = np.load(DATA / 'points.npz'); T_, Z_, K_ = cKDTree(P['p'].astype('f8')), P['z'].astype('f8'), P['k']; c = collections.Counter(n for w in N_ for n in (w['n'][0], w['n'][-1])); TIE_ = cKDTree(np.array([p for w in N_ for n, p in ((w['n'][0], w['p'][0]), (w['n'][-1], w['p'][-1])) if c[n] > 2]))
 
 
 def job(K):
-    c, own = line(N_, K); zz, kk = track(c, own, N_, T_, Z_, K_, TIE_.query(c)[0] < 1.1); W = np.array([width(N_[o]) for o in own]); W = G1(W, 6., mode='nearest')
+    c, own = line(N_, K); s_ = SHIFT_.get(tuple(K))
+    if s_ is not None and len(s_) == len(c): t = np.gradient(c, axis=0); t /= np.hypot(*t.T)[:, None]; c = c + np.c_[-t[:, 1], t[:, 0]] * s_[:, None]           # onto the painted lanes, src/lanes.py
+    zz, kk = track(c, own, N_, T_, Z_, K_, TIE_.query(c)[0] < 1.1 + (0 if s_ is None else np.abs(s_).max() * 0)); W = np.array([width(N_[o]) for o in own]); W = G1(W, 6., mode='nearest')
     if np.isfinite(zz).sum() < 2: return None
     h, x, q, t, n, ok = fit(c, zz, W, T_, Z_); h = G1(h, 2.5, mode='nearest') if len(h) > 12 else h; x = G1(x, 5., mode='nearest')
     return dict(c=c, own=own, h=h, x=x, q=q, w=W, t=t, n=n, ok=ok, k=kk, pieces=K, nodes=(N_[K[0]]['n'][0], N_[K[-1]]['n'][-1]), all={a for i in K for a in (N_[i]['n'][0], N_[i]['n'][-1])})

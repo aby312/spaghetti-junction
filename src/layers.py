@@ -36,7 +36,7 @@ def ribbon(r, sel, grow=0.):
     if not len(k): return np.zeros(0, int), np.zeros(0), np.zeros(0)
     c, h, w = r['c'][k], r['h'][k], r['w'][k] / 2 + grow; lo, hi = np.floor(c.min(0) - w.max()).astype(int), np.ceil(c.max(0) + w.max()).astype(int); lo, hi = np.maximum(lo, (X0, Y0)), np.minimum(hi, (X1, Y1)); x, y = np.meshgrid(np.arange(lo[0], hi[0] + 1), np.arange(lo[1], hi[1] + 1)); m = np.zeros(x.shape, 'u1')
     cv2.polylines(m, [np.round(q - lo).astype('i4')[:, None] for q in np.split(c, np.flatnonzero(np.diff(k) > 1) + 1)], False, 1, int(2 * w.max() + 3)); x, y = x[m > 0], y[m > 0]; p = np.c_[x, y].astype(float); _, i = cKDTree(c).query(p); d = p - c[i]; u, v = (d * r['t'][k][i]).sum(1), (d * r['n'][k][i]).sum(1); s = np.gradient(r['h'], STEP)[k][i]
-    ok = (np.abs(v) <= w[i]) & (np.abs(u) <= STEP * 1.01); x, y, i, u, v, s = x[ok], y[ok], i[ok], u[ok], v[ok], s[ok]; return (y - Y0) * NX + x - X0, h[i] + s * u + r['x'][k][i] * v, np.clip((w[i] - np.abs(v)) / 2.5, .02, 1)
+    ok = (np.abs(v) <= w[i]) & (np.abs(u) <= STEP * 1.01); x, y, i, u, v, s = x[ok], y[ok], i[ok], u[ok], v[ok], s[ok]; return (y - Y0) * NX + x - X0, h[i] + s * u + r['x'][k][i] * v, np.clip((w[i] - np.abs(v)) / 5., .02, 1)
 
 
 def main():
@@ -66,9 +66,13 @@ def main():
         idx = distance_transform_edt(~have, return_distances=False, return_indices=True); full = g[tuple(idx)]; soft = gaussian_filter(np.where(have, full, 0), 1.5) / np.maximum(gaussian_filter(have.astype(float), 1.5), 1e-6); a = np.clip(v / .4, 0, 1); full = np.where(have, a * full + (1 - a) * np.where(have, soft, full), full); D.append(dict(o=o, h=full.astype('f4'), m=mask, road=v > .015, twice=int(dup.sum())))
     say(len(D), 'decks of', round(sum(d['m'].sum() for d in D) / 1e4, 1), 'hectares; biggest', [int(d['m'].sum()) for d in D[:8]], 'cells doubled inside one deck:', sum(d['twice'] for d in D))
     # ground: the roads' own shape, eased into the land over 3 m past the seal
-    S, V = np.zeros(NX * NY), np.zeros(NX * NY)
-    for r in R: i, h, w = ribbon(r, r['lev'] == 0, 1.); np.add.at(S, i, h * w); np.add.at(V, i, w)
+    S, V, B, BH = np.zeros(NX * NY), np.zeros(NX * NY), np.zeros(NX * NY), np.zeros(NX * NY); rib = [ribbon(r, r['lev'] == 0, 1.5) for r in R]
+    for r, (i, h, w) in zip(R, rib):                # who is deepest inside its own seal owns the place; others are mixed in only where they agree with it, or two roads with a wall between them would become one slope
+        k = w * r['w'].mean() ** .25 > B[i]; BH[i[k]] = h[k]; B[i[k]] = (w * r['w'].mean() ** .25)[k]
+    for i, h, w in rib: k = np.abs(h - BH[i]) < .45; np.add.at(S, i[k], (h * w)[k]); np.add.at(V, i[k], w[k])
     m = V > 0; road = m.reshape(NY, NX); RH = np.where(m, S / np.maximum(V, 1e-9), 0).reshape(NY, NX); dist, idx = distance_transform_edt(~road, return_indices=True); near = dist < 6; diff = (RH - G0)[idx[0], idx[1]]; f = np.clip(1 - dist / 3, 0, 1); f = f * f * (3 - 2 * f); small = np.abs(diff) < .6; G = np.where(road, RH, np.where(near & small, G0 + diff * f, G0)).astype('f4'); say('ground: roads moved it by', round(float(np.abs((RH - G0)[road]).mean()) * 100, 1), 'cm on average')
+    for d in D:                                     # a deck comes in to land at the ground's own height
+        y, x = np.nonzero(d['m']); a, b = y + d['o'][1] - Y0, x + d['o'][0] - X0; k = (a >= 0) & (a < NY) & (b >= 0) & (b < NX); y, x, a, b = y[k], x[k], a[k], b[k]; k = (np.abs(d['h'][y, x] - G[a, b]) < .3) & road[a, b]; d['h'][y[k], x[k]] = G[a[k], b[k]]
     under = np.zeros((NY, NX), bool)                # where the ground steps up onto a roof over a covered road: the mouth, to be left open
     for r in R: i, _, _ = ribbon(r, near_(r['lev'] == -1, 5) > 0, .8); under.ravel()[i] = True
     np.savez(DATA / 'layers.npz', G=G, road=road, under=under, G0=G0); pickle.dump(D, open(DATA / 'decks.pkl', 'wb')); pickle.dump(R, open(DATA / 'roads2.pkl', 'wb'))
