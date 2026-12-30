@@ -3,7 +3,7 @@ For every 1 m of all roads, at five places across the lanes: is there a surface 
 import json, pathlib, pickle, re, struct, sys
 import numpy as np, numba as nb
 from paths import DATA, OUT, ID
-sys.modules.pop('paths'); D = OUT / 'ac' / ID; from roads import STEP; [sys.modules.pop(m, None) for m in ('paths', 'roads', 'points')]
+sys.modules.pop('paths'); D = OUT / 'ac' / ID; from roads import STEP, seal_width; [sys.modules.pop(m, None) for m in ('paths', 'roads', 'points')]
 sys.path.insert(0, 'C:/Projects/scenic-drive-nz/src'); sys.argv = sys.argv[:1]; import check_ac
 bad = []; say = lambda ok, w: (print(('ok   ' if ok else 'BAD  ') + w, flush=True), ok or bad.append(w))
 
@@ -59,7 +59,7 @@ if __name__ == '__main__':
     tri = lambda f: np.concatenate([V[I][:, :, [0, 2, 1]] * (1, -1, 1) for n, V, I, *_ in me if f(n)]); flat, wall = tri(lambda n: re.match(r'\d+(ROAD|YARD|GRASS)', n)), tri(lambda n: re.match(r'\d+WALL', n)); every = tri(lambda n: 'plants' not in n and 'lines_' not in n); up = [(lambda c: (c[np.abs(c) > .02] > 0).mean() if (np.abs(c) > .02).any() else 1.)(np.cross(V[I[:, 1], :3].astype('f8') - V[I[:, 0], :3], V[I[:, 2], :3].astype('f8') - V[I[:, 0], :3])[:, 1]) for n, V, I, *_ in me if re.match(r'\d+(ROAD|YARD|GRASS)', n)]; nn = [n for n, *_ in me if re.match(r'\d+(ROAD|YARD|GRASS)', n)]; say(min(up) > .99, f'ground faces up ({min(up):.4f} at worst, {[(nn[i], round(up[i], 2)) for i in np.argsort(up)[:4]]}, {sum(u < .99 for u in up)} of {len(up)} meshes)')
     R = pickle.load(open(DATA / 'roads2.pkl', 'rb')); N = pickle.load(open(DATA / 'net.pkl', 'rb')); P, S = [], []
     for i, r in enumerate(R):
-        s = np.arange(0, len(r['c']) - 1, .5); f = lambda v: np.interp(s, np.arange(len(r['c'])), v); c, n = np.c_[f(r['c'][:, 0]), f(r['c'][:, 1])], np.c_[f(r['n'][:, 0]), f(r['n'][:, 1])]; w = np.array([N[o]['lanes'] * 3.4 for o in r['own']]); w = f(w) / 2 - .5
+        s = np.arange(0, len(r['c']) - 1, .5); f = lambda v: np.interp(s, np.arange(len(r['c'])), v); c, n = np.c_[f(r['c'][:, 0]), f(r['c'][:, 1])], np.c_[f(r['n'][:, 0]), f(r['n'][:, 1])]; w = f(seal_width(N, r)) / 2 - .6
         for k, o in enumerate((-1, -.5, 0, .5, 1)): P.append(np.c_[c + n * (o * w)[:, None], f(r['h']) + f(r['x']) * o * w]); S.append(np.c_[np.full(len(s), i), np.full(len(s), k), s])
     P, S = np.vstack(P), np.vstack(S); H = Hit(flat); h = H(P, -.6, .6); say(np.isnan(h).sum() == 0, spots(np.c_[P, S][np.isnan(h)], f'{np.isnan(h).sum()} of {len(P)} places with no road (x, y, z, road, lane, station)') if np.isnan(h).any() else f'a surface under all {len(P)} places')
     k = np.abs(h) > .12; say(k.sum() < 1, spots(np.c_[P, h][k], f'{k.sum()} places over 12 cm from the measured road') if k.any() else f'surface within {np.nanmax(np.abs(h)) * 100:.0f} cm of the measured road, typically {np.nanmedian(np.abs(h)) * 1000:.0f} mm'); z = P[:, 2] + h; same = (S[1:, 0] == S[:-1, 0]) & (S[1:, 1] == S[:-1, 1]); same[1:] &= same[:-1]; j = np.flatnonzero(same); j = j[(j > 0)]; kink = np.abs(z[j + 1] - 2 * z[j] + z[j - 1]); k = kink > .045; say(k.sum() == 0, spots(np.c_[P[j], kink[:]][k], f'{k.sum()} steps over 4.5 cm in a metre') if k.any() else f'no step over 4.5 cm; 99.9 % under {np.nanpercentile(kink, 99.9) * 1000:.0f} mm')

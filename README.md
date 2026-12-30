@@ -1,0 +1,16 @@
+# Spaghetti Junction
+Auckland's Central Motorway Junction as a free roam track: 46 km of motorway, ramps, viaducts, Victoria Park Tunnel and the city streets that join them, from laser survey data. No dead ends: every exit leads back to an entrance, and a made-up turnaround joins the carriageways where a motorway leaves the map.
+
+| Step | Command | Makes |
+|---|---|---|
+| Survey data, 1.3 GB | `python src/fetch.py` (needs `osm/roads.json`) | `C:/Data/spaghetti-nz` |
+| Everything after that | `bash go.sh` (or from a later step: `bash go.sh layers`, `bash go.sh build`) | `out/ac/spaghetti_nz`, checked |
+| Look from the driver's seat, no game | `python src/look.py out.jpg road,station ...` | `out/` |
+| Look at the lanes over the photo | `python src/see.py x y half out.jpg lanes` | `out/` |
+| EVO version | `bash convert.sh` | `C:/Data/spaghetti-nz/built` |
+
+How it works: `net.py` picks the roads off OpenStreetMap; `roads.py` finds the right level for each at every 2 m from the laser points; `lanes.py` slides them onto the painted lines of the photo; `layers.py` makes one ground and 45 decks; `build.py` turns that into meshes; `routes.py` adds starts, the computer drivers' line and the map.
+
+Made up or by rule, not surveyed: turnarounds, piers, lamp posts, gantry places and layout, building fronts, kinds of tree, tunnel depth (as deep as the land above needs).
+
+Credits: LINZ, Auckland Council and Regional Software Holdings Limited, survey data and aerial photos, CC BY 4.0. (c) OpenStreetMap contributors, ODbL. Poly Haven, CC0.

@@ -5,7 +5,7 @@ from scipy.ndimage import map_coordinates
 from scipy.spatial import cKDTree
 from paths import DATA
 from layers import X0, Y0, NX, NY
-from roads import LANE, STEP
+from roads import LANE, STEP, STREET
 from points import photo
 R = pickle.load(open(DATA / 'roads2.pkl', 'rb')); N = pickle.load(open(DATA / 'net.pkl', 'rb')); D = pickle.load(open(DATA / 'decks.pkl', 'rb')); _z = np.load(DATA / 'layers.npz'); G, ROAD, UNDER, G0 = (_z[k] for k in ('G', 'road', 'under', 'G0'))
 BIG = ('motorway', 'motorway_link')
@@ -16,7 +16,7 @@ RANK = SLAN * 1000 + SKIND * 10000 - SR                # who keeps its paint whe
 
 def seal(r):
     """Width of the lanes alone at every station."""
-    w = np.array([N[o]['lanes'] * LANE.get(N[o]['kind'], 3.2) for o in r['own']], float); from scipy.ndimage import gaussian_filter1d as G1; return G1(w, 6., mode='nearest')
+    w = np.array([N[o]['lanes'] * LANE.get(N[o]['kind'], STREET) for o in r['own']], float); from scipy.ndimage import gaussian_filter1d as G1; return G1(w, 6., mode='nearest')
 
 
 SLW = cat(seal)

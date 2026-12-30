@@ -44,3 +44,6 @@ if __name__ == '__main__':
     if todo:
         with ProcessPoolExecutor(6) as ex: list(ex.map(one, todo, chunksize=4))
     print(f'{len(J)} pictures, {len(todo)} painted now in {time.time() - t:.0f} s')
+    old = [f for f in CACHE.glob('*.png') if not f.name.startswith(s)]                                            # made for roads that have moved since
+    for f in old: f.unlink()
+    print(f'   {len(old)} pictures of older versions removed')

@@ -10,10 +10,11 @@ STEP, MAXG, SKIP = 2., .13, 75                     # metres, steepest road, stat
 LANE = dict(motorway=3.5, motorway_link=3.6); PAD = dict(motorway=3.2, motorway_link=2.)     # width of a lane; seal outside the lanes, both sides together
 
 
-def width(w): return w['lanes'] * LANE.get(w['kind'], 3.2) + PAD.get(w['kind'], .8)
+STREET = 3.05                                      # a city lane
+def width(w): return w['lanes'] * LANE.get(w['kind'], STREET) + PAD.get(w['kind'], .8)
 
 
-def seal_width(N, r): return G1(np.array([N[o]['lanes'] * LANE.get(N[o]['kind'], 3.2) for o in r['own']], float), 6., mode='nearest')     # the lanes alone
+def seal_width(N, r): return G1(np.array([N[o]['lanes'] * LANE.get(N[o]['kind'], STREET) for o in r['own']], float), 6., mode='nearest')     # the lanes alone
 
 
 def chain(N):
@@ -88,7 +89,7 @@ def fit(c, zz, W, T, z):
     """Height and cross fall (rise per metre to the left) by a plane through the laser points of the lanes, 9 m either way; robust, so cars and kerbs drop out."""
     n = len(c); t = np.gradient(c, axis=0); t /= np.hypot(*t.T)[:, None]; nn = np.c_[-t[:, 1], t[:, 0]]; ok = np.isfinite(zz); s = np.arange(n) * STEP; z0 = np.interp(s, s[ok], zz[ok]); H, X, Q = z0.copy(), np.full(n, np.nan), np.full(n, np.nan); g = np.gradient(G1(z0, 3), STEP)
     for i in np.flatnonzero(ok):
-        q = np.array(T.query_ball_point(c[i], max(W[i] / 2, 9.)), int); d = np.c_[T.data[q] - c[i]]; u, v = d @ t[i], d @ nn[i]; m = (np.abs(v) < W[i] / 2 - .5) & (np.abs(u) < 9); r = z[q] - (z0[i] + g[i] * u); m &= np.abs(r) < .45 + .06 * np.abs(v)
+        q = np.array(T.query_ball_point(c[i], max(W[i] / 2, 9.)), int); d = np.c_[T.data[q] - c[i]]; u, v = d @ t[i], d @ nn[i]; m = (np.abs(v) < min(W[i] / 2 - .5, 7.)) & (np.abs(u) < 9); r = z[q] - (z0[i] + g[i] * u); m &= np.abs(r) < .45 + .06 * np.abs(v)
         if m.sum() < 12: continue
         A = np.c_[np.ones(m.sum()), u[m], v[m]]; y = z[q][m] - z0[i]; w = np.exp(-(u[m] / 5) ** 2)
         for _ in range(4): b = np.linalg.lstsq(A * w[:, None], y * w, rcond=None)[0]; e = y - A @ b; w = np.exp(-(u[m] / 5) ** 2) / (1 + (e / .03) ** 2)

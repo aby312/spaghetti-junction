@@ -136,6 +136,7 @@ def depth(p, z):
 def inlane(p, z): return within(p, z, .3, lanes=True, flat=1.3)                  # nothing solid may stand here
 
 
+TURN = cat(lambda r: np.array([N[o]['name'].startswith('Turn') for o in r['own']]))
 RAIL = [(0., 1.05), (.28, 1.05), (.34, .35), (.42, 0.)]                        # a parapet's inner face and top; outside at 0
 BARRIER = [(.34, -.5), (.32, 0.), (.24, .3), (.13, .95), (-.13, .95), (-.24, .3), (-.32, 0.), (-.34, -.5)]
 
@@ -210,7 +211,7 @@ def edges():
         for k in runs(ok[i], 6): k = i[k]; sweep('barrier', np.c_[p[k], G1(zr[k], 2., mode='nearest')], BARRIER[::-1], CONC, 'wall'); tot += 2. * len(k)
     med = 0.
     for r in range(len(R)):                                # opposite carriageways with no gap between them: one wall down the middle
-        i = np.flatnonzero((SR == r) & SKIND & (SL >= 0)); d, j = TREE.query(SC[i], 60, distance_upper_bound=24.); ok = np.isfinite(d); j = np.where(ok, j, 0); e = SC[j] - SC[i][:, None]; v = (e * SN[i][:, None]).sum(2); u = (e * ST[i][:, None]).sum(2); ok &= (np.abs(u) < 1.6) & ((ST[j] * ST[i][:, None]).sum(2) < -.8) & SKIND[j] & (v < 0) & (np.abs(SH[j] - SH[i][:, None]) < 1.) & (-v < (SW[j] + SW[i][:, None]) / 2 + .6); v = np.where(ok, v, -99); b = v.argmax(1); jj = j[np.arange(len(i)), b]; has = ok.any(1) & (SR[jj] > r); gap = v.max(1); mid = -(SW[i] / 2) + ((-gap) - SW[jj] / 2 - SW[i] / 2) * -.5; p = SC[i] + SN[i] * mid[:, None]; p = np.where(has[:, None], p, SC[i]); has &= ~within(p, SH[i], -.1, lanes=True)
+        i = np.flatnonzero((SR == r) & SKIND & (SL >= 0) & ~TURN); d, j = TREE.query(SC[i], 60, distance_upper_bound=24.); ok = np.isfinite(d); j = np.where(ok, j, 0); e = SC[j] - SC[i][:, None]; v = (e * SN[i][:, None]).sum(2); u = (e * ST[i][:, None]).sum(2); ok &= (np.abs(u) < 1.6) & ((ST[j] * ST[i][:, None]).sum(2) < -.8) & SKIND[j] & ~TURN[j] & (v < 0) & (np.abs(SH[j] - SH[i][:, None]) < 1.) & (-v < (SW[j] + SW[i][:, None]) / 2 + .6); v = np.where(ok, v, -99); b = v.argmax(1); jj = j[np.arange(len(i)), b]; has = ok.any(1) & (SR[jj] > r); gap = v.max(1); mid = -(SW[i] / 2) + ((-gap) - SW[jj] / 2 - SW[i] / 2) * -.5; p = SC[i] + SN[i] * mid[:, None]; p = np.where(has[:, None], p, SC[i]); has &= ~inlane(p, SH[i])
         for k in runs(has, 5): q = np.c_[G1(p[k], 3., axis=0, mode='nearest'), 0 * k]; q[:, 2] = top(q[:, :2], SH[i[k]]) - .03; sweep('median', q, BARRIER[::-1], CONC, 'wall'); med += STEP * len(k)
     lap(f'{tot / 1e3:.1f} km of barrier, {med / 1e3:.1f} km of it down the middle besides')
 

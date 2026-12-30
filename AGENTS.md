@@ -1,0 +1,11 @@
+# Spaghetti Junction: instructions for agents
+Auckland's Central Motorway Junction at true scale, a free roam track for Assetto Corsa EVO and the original game. Owner: Tony.
+
+- Python: `C:/py/shared/Scripts/python.exe`. No new venv; ask before installing a package.
+- Data: `C:/Data/spaghetti-nz` (survey 1.3 GB, pictures made from it, the EVO build). Results in `out/`. Both git-ignored and rebuildable: `python src/fetch.py`, then `bash go.sh`.
+- True metres, NZTM2000 with the origin at E 1756800, N 5919400; heights NZVD2016. Blender-style axes: x east, y north, z up.
+- Writer, materials and the file reader are borrowed from `C:/Projects/scenic-drive-nz/src` (read only from here).
+- **Run `src/check.py` after every build.** It drives every lane of all 46 km on paper: holes, steps, walls in the lanes, headroom.
+- Never write inside a Steam game folder without Tony's yes. The videos session does the test drives; ask it before closing a game.
+- Google Earth and Street View are not a source (`docs/films.md`). Films are for looking only.
+- Run at low priority (`nice -n 15`), nothing on the graphics card while a game is open.
