@@ -251,11 +251,13 @@ def holes():
     import re; from hits import Hit
     M = [V[I][:, :3].reshape(-1, 3, 3) for n, V, I, *_ in a.MESH if re.match(r'\d+(ROAD|YARD|GRASS)_', n)]; T = np.concatenate(M).astype(float)[:, :, [0, 2, 1]] * (1, -1, 1); H = Hit(T); tot = 0; places = []
     for r_, r in enumerate(R):
-        n = len(r['c']); s = np.arange(0, n - 1 + 1e-6, .25); at = lambda v: np.interp(s, np.arange(n), v); c = np.c_[at(r['c'][:, 0]), at(r['c'][:, 1])]; m = np.c_[at(r['n'][:, 0]), at(r['n'][:, 1])]; h, x, w = at(r['h']), at(r['x']), at(seal(r)) / 2 + .35; o = np.arange(-9., 9.01, .3); P = np.concatenate([c[:, None] + m[:, None] * o[:, None], (h[:, None] + x[:, None] * o)[..., None]], 2); inn = np.abs(o) <= w[:, None]; q = P[inn]; no = np.isnan(H(q, -.35, .35))
+        n = len(r['c']); s = np.arange(0, n - 1 + 1e-6, .25); at = lambda v: np.interp(s, np.arange(n), v); c = np.c_[at(r['c'][:, 0]), at(r['c'][:, 1])]; m = np.c_[at(r['n'][:, 0]), at(r['n'][:, 1])]; h, x, w = at(r['h']), at(r['x']), at(r['w']) / 2 + .02; o = np.arange(-9., 9.01, .3); P = np.concatenate([c[:, None] + m[:, None] * o[:, None], (h[:, None] + x[:, None] * o)[..., None]], 2); inn = np.abs(o) <= w[:, None]; q = P[inn]; no = np.isnan(H(q, -4., 2.))
         if not no.any(): continue
-        low = within(q[no][:, :2], q[no][:, 2] - 2.2, .1, skip=np.full(int(no.sum()), r_), lanes=True, flat=1.7); k = np.zeros(len(q), bool); k[np.flatnonzero(no)[~low]] = True; g_ = np.zeros(inn.shape, 'u1'); g_[inn] = k
-        if g_.sum() < 2: continue
-        g_ = cv2.dilate(g_, np.ones((3, 3), 'u1')) & inn; A = P.copy(); A[..., 2] -= .012; i, j = np.nonzero(g_[:-1, :-1] & g_[1:, :-1] & g_[:-1, 1:] & g_[1:, 1:]); W_ = len(o); b = i * W_ + j; F = np.vstack([np.c_[b, b + 1, b + W_ + 1], np.c_[b, b + W_ + 1, b + W_]])
+        low = within(q[no][:, :2], q[no][:, 2] - 2.1, .25, skip=np.full(int(no.sum()), r_), lanes=True, flat=1.9); k = np.zeros(len(q), bool); k[np.flatnonzero(no)[~low]] = True; g_ = np.zeros(inn.shape, 'u1'); g_[inn] = k
+        if not g_.any(): continue
+        from scipy.ndimage import distance_transform_edt, gaussian_filter
+        g_ = cv2.dilate(g_, np.ones((5, 5), 'u1')) & (np.abs(o) <= w[:, None] + .7).astype('u1'); A = P.copy(); near = np.argwhere(cv2.dilate(g_, np.ones((7, 7), 'u1')) > 0); e_ = np.full(g_.shape, np.nan); e_[tuple(near.T)] = H(P[tuple(near.T)], -.6, .6); has = np.isfinite(e_); ix = distance_transform_edt(~has, return_distances=False, return_indices=True) if has.any() else None; full = e_[ix[0], ix[1]] if has.any() else np.zeros(g_.shape); A[..., 2] += np.where(has, e_, gaussian_filter(full, 1.)) - .004         # as high as the surface it joins
+        i, j = np.nonzero(g_[:-1, :-1] & g_[1:, :-1] & g_[:-1, 1:] & g_[1:, 1:]); W_ = len(o); b = i * W_ + j; F = np.vstack([np.c_[b, b + 1, b + W_ + 1], np.c_[b, b + W_ + 1, b + W_]])
         if not len(F): continue
         u, inv = np.unique(F, return_inverse=True); V = A.reshape(-1, 3)[u]; put('patch', V, inv.reshape(-1, 3), V[:, :2] / 8, soil('tunnel_road', 'tunnel_road', 'road'), 'road', up=True); tot += len(b) * .15; places.append((r_, V[:, :2].mean(0).round().tolist(), round(len(b) * .15, 1)))
     print('   holes closed on roads:', len(places), [p for p in sorted(places, key=lambda p: -p[2])[:12]]); lap(f'{tot:.0f} square metres of road laid over holes')

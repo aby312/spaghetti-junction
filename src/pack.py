@@ -6,29 +6,26 @@ from pathlib import Path
 sys.path.insert(0, 'C:/Projects/scenic-ohakune/src'); os.environ.setdefault('TRACK', 'ohakune'); from pack_ohakune import WORDS, MORE, TEXT           # read only
 ID = 'spaghetti_nz'; T = Path(os.environ.get('FROM', 'C:/Data/spaghetti-nz/final')) / ID; OUT = Path(os.environ.get('RELEASE', 'C:/Data/spaghetti-nz/release')); LIVE = Path.home() / f'Saved Games/ACE/mods/content/tracks/{ID}'; NAME = 'SpaghettiJunctionNZ_EVO.zip'
 READ = """SPAGHETTI JUNCTION NZ (alpha) for Assetto Corsa EVO
-This is an early version, and rougher than our other New Zealand tracks.
 
-Auckland's Central Motorway Junction at true scale: 46 km of motorway, ramps, viaducts, Victoria Park Tunnel and city streets, all joined up. There are no dead ends.
+Auckland's Spaghetti Junction: 46 km of motorway, ramps and city streets, all driveable. It's an early version and rougher than my other tracks.
 
 INSTALL
-Close the game, then drop the zip, not unzipped, on the window of ACECM 2.2.3 or newer (github.com/WhoaThatCombo/AC-evo-content-manager-). It takes a few minutes and about 2.5 GB of disk. A game update takes the track out again: drop the zip on ACECM once more.
+Close the game and drop the zip on ACECM 2.2.3 or newer. Don't unzip it. If a game update removes the track, do it again.
 
 LAYOUTS
-Freeroam: every road is open. The game's drivers follow one closed tour of 17.5 km that uses all three ends of the map.
-Grafton Drift: a closed drift loop of 1.04 km through Grafton Gully: a hairpin, a long climbing corner, a bridge over the road you came from, and a ramp that winds down through more than half a circle.
+Freeroam: drive anywhere.
+Grafton Drift: a 1 km drift loop.
 
-KNOWN ROUGH SPOTS
-In some places a wall stands slightly inside the edge of a lane, where two carriageways overlap in the map data. About 330 small bumps are left on 46 km of road. On Freeroam the game's drivers cannot make pit stops: the pits are in a car park beside the Grafton loop.
-Made up, not surveyed: the turnarounds at the three ends of the map, the wide paving at the hairpin and at the tight corner of the drift loop, bridge piers, lamp posts, most signs, building fronts and the kinds of trees. Two overhead sign gantries carry the wording seen in films of the real road; where they stand is by eye.
-This is a game track, not a map: do not judge the real roads by it. On the real ones, keep to the speed limit, and do not drift.
+KNOWN PROBLEMS
+Some walls stand slightly inside a lane. There are small bumps. AI cars can't pit on Freeroam.
+
+It's a game track, not a map.
 """
-CREDITS = """SPAGHETTI JUNCTION NZ: CREDITS
-Laser survey, heights and aerial photos of Auckland: sourced from the LINZ Data Service and OpenTopography, licensed by Auckland Council and Regional Software Holdings Limited for reuse under CC BY 4.0. Changed: thinned, smoothed, recoloured and turned into roads, land, bridges, buildings and trees; the roads are repainted.
-Roads and building outlines: (c) OpenStreetMap contributors, Open Database Licence, openstreetmap.org/copyright
-Grain and plant pictures: Poly Haven and ambientCG, CC0.
-CC BY 4.0: creativecommons.org/licenses/by/4.0
-Not made or endorsed by any of them, by Kunos Simulazioni, by NZ Transport Agency Waka Kotahi or by Auckland Transport.
-Free to share. Please do not sell it.
+CREDITS = """Laser survey, heights and aerial photos: LINZ Data Service and OpenTopography, licensed by Auckland Council and Regional Software Holdings Limited, CC BY 4.0 (creativecommons.org/licenses/by/4.0). Changed by me.
+Roads and buildings: (c) OpenStreetMap contributors, ODbL, openstreetmap.org/copyright
+Textures: Poly Haven and ambientCG, CC0.
+Not made or endorsed by any of them or by Kunos Simulazioni.
+Free to share. Please don't sell it.
 """
 sha = lambda b: hashlib.sha256(b).hexdigest()
 
