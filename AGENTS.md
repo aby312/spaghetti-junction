@@ -9,3 +9,4 @@ Auckland's Central Motorway Junction at true scale, a free roam track for Assett
 - Never write inside a Steam game folder without the owner's yes.
 - Google Earth and Street View are not a source (`docs/films.md`). Films are for looking only.
 - Run at low priority (`nice -n 15`), nothing on the graphics card while a game is open.
+- **This repository is public.** Nothing private in code, docs or commit messages; commit with the no-reply address (`git config user.email` is set here).
