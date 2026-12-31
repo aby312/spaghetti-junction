@@ -4,7 +4,7 @@ import cv2, numpy as np
 from scipy.ndimage import map_coordinates
 from scipy.spatial import cKDTree
 from paths import DATA
-from layers import X0, Y0, NX, NY, PADS, PITS, LOT
+from layers import X0, Y0, NX, NY, PADS, PITS, LOT, where
 from roads import LANE, STEP, STREET
 from points import photo
 R = pickle.load(open(DATA / 'roads2.pkl', 'rb')); N = pickle.load(open(DATA / 'net.pkl', 'rb')); D = pickle.load(open(DATA / 'decks.pkl', 'rb')); _z = np.load(DATA / 'layers.npz'); G, ROAD, UNDER, G0 = (_z[k] for k in ('G', 'road', 'under', 'G0'))
@@ -40,6 +40,9 @@ def within(p, z, margin=0., skip=None, lanes=False, rank=None, k=28, flat=.8, on
     if rank is not None: ok &= RANK[j] > np.asarray(rank)[:, None]
     if only is not None: ok &= only[j]
     return ok.any(1)
+
+
+def between(p, q): i, j, k = where(R, p, q); return R[i], np.arange(j, k + 1)
 
 
 def onpad(p, more=0.): return np.any([np.hypot(*(np.atleast_2d(p) - c).T) < r + more for c, r in PADS], 0)

@@ -10,13 +10,13 @@ from scipy.spatial import cKDTree
 from paths import DATA, OX, OY
 from points import dense
 FAR, TREES = 330., 95.                              # metres from a road: buildings, trees
-Q = '[out:json][timeout:90];(way["building"](-36.8860,174.7360,-36.8390,174.7830);relation["building"](-36.8860,174.7360,-36.8390,174.7830);way["man_made"="tower"](-36.8860,174.7360,-36.8390,174.7830););out body geom;'
+Q = '[out:json][timeout:180];(way["building"](-36.8860,174.7360,-36.8075,174.7830);relation["building"](-36.8860,174.7360,-36.8075,174.7830);way["man_made"="tower"](-36.8860,174.7360,-36.8075,174.7830););out body geom;'
 
 
 def fetch():
     f = DATA / 'osm/buildings.json'
     if not f.exists():
-        b = urllib.request.urlopen(urllib.request.Request('https://overpass-api.de/api/interpreter', urllib.parse.urlencode(dict(data=Q)).encode(), {'User-Agent': 'track-builder/1.0'}), timeout=110).read(); json.loads(b); f.write_bytes(b)
+        b = urllib.request.urlopen(urllib.request.Request('https://overpass-api.de/api/interpreter', urllib.parse.urlencode(dict(data=Q)).encode(), {'User-Agent': 'track-builder/1.0'}), timeout=200).read(); json.loads(b); f.write_bytes(b)
     return json.loads(f.read_text(encoding='utf8'))['elements']
 
 

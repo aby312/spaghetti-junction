@@ -4,7 +4,6 @@ import json, os, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 os.environ.update(GDAL_DISABLE_READDIR_ON_OPEN='EMPTY_DIR', GDAL_HTTP_MULTIPLEX='YES', GDAL_HTTP_MAX_RETRY='5', GDAL_HTTP_RETRY_DELAY='2', GDAL_NUM_THREADS='1')
 import rasterio
-from pyproj import Transformer
 from paths import DATA
 ROWS = ['AS', 'AT', 'AU', 'AV', 'AW', 'AX', 'AY', 'AZ', 'BA', 'BB']; MARGIN = 150
 SRC = {'laz': ('https://opentopography.s3.sdsc.edu/pc-bulk/NZ24_Auckland/CL2_{}_2024_1000_{}.laz', 480, 720),
@@ -40,8 +39,8 @@ def get(job):
 
 
 if __name__ == '__main__':
-    T = Transformer.from_crs(4326, 2193, always_xy=True); W = json.load(open(DATA / 'osm/roads.json', encoding='utf8'))['elements']
-    P = [T.transform(q['lon'], q['lat']) for w in W if w['tags'].get('highway') in ('motorway', 'motorway_link') for q in w['geometry']]
+    import numpy as np; from net import choose, load, split; from paths import OX, OY         # every road that is driven
+    P = [(x + OX, y + OY) for w in choose(split(load()))[0] for a, b in zip(w['p'], w['p'][1:]) for x, y in np.linspace(a, b, max(int(np.hypot(*(b - a)) / 25), 1) + 1)]
     J = [(k, u.format(*t)) for k, (u, w, h) in SRC.items() for t in sorted({tile(x + i, y + j, w, h) for x, y in P for i in (-MARGIN, 0, MARGIN) for j in (-MARGIN, 0, MARGIN)})]
     with ThreadPoolExecutor(6) as ex: s = list(ex.map(get, J))
     print(len(J), 'files', round(sum(s) / 1e9, 2), 'GB', s.count(0), 'failed')

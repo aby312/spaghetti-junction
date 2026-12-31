@@ -8,13 +8,13 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 from paths import DATA, OUT, OX, OY
 from roads import STEP
-X0, Y0, X1, Y1 = -2600, -2500, 2500, 2600; NX, NY = X1 - X0 + 1, Y1 - Y0 + 1                # nodes at whole metres, row 0 in the south
+X0, Y0, X1, Y1 = -2600, -2500, 2500, 6000; NX, NY = X1 - X0 + 1, Y1 - Y0 + 1                # nodes at whole metres, row 0 in the south
 CLEAR, COVER, HEAD, LAP = 1.3, 2.2, 6.2, 4      # a deck stands this clear; a covered road lies this deep; a tunnel's floor under the land above; metres a deck reaches over the ground at its ends
 t0 = time.time(); say = lambda *a: print(f'{time.time() - t0:4.0f} s', *a, flush=True)
 
 
 PADS = [((1343., 628.), 15.5), ((1059., 462.5), 8.5)]  # paved ground wider than the roads through it, for the drift loop: Stanley Street at Alten Road (the hairpin), and the inside of the corner from Grafton Road into the Port ramp (made up)
-NUDGE = [(48, 170., 250., .9)]                      # road, from, to metres, metres to the left: beside a bridge whose edge wall needs the room
+NUDGE = [((-682.3, 1627.3), (-619.1, 1578.4), .9)]                      # from, to (places on a road), metres to the left: beside a bridge whose edge wall needs the room
 FOLLOW = [((1309., 655.), 14.)]                  # Alten Road, where its two one-way halves part
 LOT = lambda u, v: (1108. + .7071 * u - .7071 * v, 394. + .7071 * u + .7071 * v)      # the car park between Stanley Street and the motorway: metres along it (north-east), and towards the motorway
 PITS = [(1196.5, 457.), (1190., 455.5), LOT(94, -5), LOT(86, -3.5), LOT(76, -.5), LOT(66, .5), LOT(54, 1.), LOT(42, 1.5), LOT(32, 3.), LOT(8, 3.), LOT(1.5, 1.), LOT(-1, -4.5), LOT(1.5, -10), LOT(8, -12), LOT(28, -12), LOT(34, -15), LOT(35.5, -21), LOT(33, -28), (1151., 386.)]      # the pit lane, both layouts
@@ -30,6 +30,15 @@ def dem():
             i0, i1, j0, j1 = int(np.ceil(a - X0)), int(np.floor(c - X0)) + 1, int(np.ceil(b - Y0)), int(np.floor(d - Y0)) + 1; q = s.read(1, window=from_bounds(X0 + i0 - .5 + OX, Y0 + j0 - .5 + OY, X0 + i1 - .5 + OX, Y0 + j1 - .5 + OY, s.transform), out_shape=(j1 - j0, i1 - i0), resampling=rasterio.enums.Resampling.bilinear, boundless=True, fill_value=np.nan)[::-1]
             q = np.where(q < -50, np.nan, q); m = np.isfinite(q); g[j0:j1, i0:i1][m] = q[m]
     m = ~np.isfinite(g); say('no height for', round(m.mean() * 100, 1), '% (sea)'); g[m] = 0; return g
+
+
+def where(R, p, q):
+    """The road that goes by p and then q, and its stations there: roads are named by places, because their numbers change with the map."""
+    B = []
+    for i, r in enumerate(R):
+        a, b = (np.hypot(*(r['c'] - e).T) for e in (p, q)); j, k = int(a.argmin()), int(b.argmin())
+        if k > j: B.append((a[j] + b[k], i, j, k))
+    d, i, j, k = min(B); assert d < 9, (p, q, d); return i, j, k
 
 
 def near_(a, k): return np.convolve(a, np.ones(k), 'full')[k // 2:k // 2 + len(a)]                # how many of the k stations round each are set
@@ -80,7 +89,7 @@ def apart(R, N, need=1.5, most=1.7):
         for a, b in zip(at, at[1:]):
             q = s[a:b]; g = np.where(q > 0, maximum_filter1d(q, 9), -maximum_filter1d(-q, 9)) if (q > 0).any() != (q < 0).any() else q; g = maximum_filter1d(q.clip(0), 9) - maximum_filter1d((-q).clip(0), 9); move[a:b] = np.clip(move[a:b] + G1(g, 5., mode='nearest'), -most, most)
     for a, b in zip(at, at[1:]): f = np.minimum(np.arange(b - a), np.arange(b - a)[::-1]) / 12.; move[a:b] *= np.clip(f, 0, 1)            # roads still meet at their ends
-    for i, u0, u1, by in NUDGE: k = np.arange(at[i + 1] - at[i]) * STEP; move[at[i]:at[i + 1]] += by * np.clip(np.minimum(k - u0 + 40, u1 + 40 - k) / 40, 0, 1)
+    for p_, q_, by in NUDGE: i, u0, u1 = where(R, p_, q_); u0, u1 = u0 * STEP, u1 * STEP; k = np.arange(at[i + 1] - at[i]) * STEP; move[at[i]:at[i + 1]] += by * np.clip(np.minimum(k - u0 + 40, u1 + 40 - k) / 40, 0, 1)
     for r, a, b in zip(R, at, at[1:]): r['c'] = r['c'] + r['n'] * move[a:b, None]
     say(f'roads moved apart: {(np.abs(move) > .1).sum() * STEP / 1e3:.1f} km of road by more than 10 cm, most {np.abs(move).max():.2f} m')
 

@@ -275,7 +275,7 @@ def solid(poles=True):
     import re; from hits import solid_points; F = lambda pat: solid_points(np.concatenate([V[I][:, :3].reshape(-1, 3, 3) for n, V, I, *_ in a.MESH if re.match(pat, n)]).astype(float)[:, :, [0, 2, 1]] * (1, -1, 1)); return np.vstack([F(r'\d+WALL_(?!bank)' if poles else r'\d+WALL_(?!bank|pole|box)'), F(r'\d+WALL_bank') - (0, 0, .4)])
 
 
-JOIN = [(63, 4858., 4872., -1, .12), (63, 5820., 5848., -1, .7), (63, 10484., 10537., -1, .3), (58, 1372., 1378., -1, .3), (58, 1472., 1478., 1, .3), (63, 1172., 1178., 1, .3), (63, 1140., 1146., 1, .05)]         # road, from, to metres, side (1 left), metres past the seal: barriers where src/surface.py found a drop of more than 2 m with nothing or too little before it
+JOIN = [((432.8, -441.7), (424.9, -430.1), -1, 0.12), ((-277.1, 93.0), (-282.9, 120.4), -1, 0.7), ((-437.3, 863.3), (-413.5, 817.0), -1, 0.3), ((-214.7, 528.8), (-212.3, 523.3), -1, 0.3), ((-183.6, 433.8), (-182.4, 427.9), 1, 0.3), ((1298.8, -1535.6), (1303.0, -1539.7), 1, 0.3), ((1276.5, -1512.8), (1280.6, -1517.1), 1, 0.05)]         # from, to (places on a road's middle line, in its direction), side (1 left), metres past the seal: barriers where src/surface.py found a drop of more than 2 m with nothing or too little before it
 def guard():
     """A barrier wherever a car could leave the seal and fall: beside a drop with nothing in the way, where the barriers of ground, decks and tunnels leave a gap between them."""
     import re; from hits import Hit, open_edges, solid_points
@@ -285,7 +285,7 @@ def guard():
         for k in runs(bad, 2):
             q = np.c_[p[k], z[k]]; s = np.r_[0, np.cumsum(np.hypot(*np.diff(q[:, :2], axis=0).T))]; w = np.arange(0, s[-1] + .01, 1.); q = np.stack([np.interp(w, s, q[:, c]) for c in range(3)], 1)
             if len(q) > 2: rail('barrier', q, (False, False)); tot += s[-1]; places.append((i, 'left' if sd > 0 else 'right', int(k[0] * STEP), int(k[-1] * STEP)))
-    for i, a_, b_, sd, off_ in JOIN: r = R[i]; k = np.arange(int(a_ / STEP), int(b_ / STEP) + 1); o = sd * (r['w'][k] / 2 + off_); rail('barrier', np.c_[r['c'][k] + r['n'][k] * o[:, None], r['h'][k] + r['x'][k] * o], (False, False))
+    for p_, q_, sd, off_ in JOIN: r, k = between(p_, q_); o = sd * (r['w'][k] / 2 + off_); rail('barrier', np.c_[r['c'][k] + r['n'][k] * o[:, None], r['h'][k] + r['x'][k] * o], (False, False))
     lap(f'{tot:.0f} m of barrier beside open drops: {places}')
 
 

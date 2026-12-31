@@ -7,6 +7,8 @@ from paths import DATA, OUT, OX, OY
 
 STREET = ('primary', 'primary_link', 'secondary', 'secondary_link', 'tertiary', 'tertiary_link', 'trunk', 'trunk_link'); BIG = ('motorway', 'motorway_link')
 WIDTH = dict(motorway=3.5, motorway_link=3.6)                       # metres a lane; streets 3.2
+CAMPUS = (-36.8575, 174.7615, -36.8478, 174.7740)                 # streets through the two universities (Auckland, AUT) that no ramp needs, by name, inside this box
+UNI = ('Symonds Street', 'Princes Street', 'Waterloo Quadrant', 'Bowen Avenue', 'Alfred Street', 'Grafton Road', 'Alten Road', 'Anzac Avenue', 'Wellesley Street East', 'Kitchener Street', 'Mayoral Drive', 'Wakefield Street', 'Saint Paul Street', 'Queen Street', 'Upper Queen Street')
 SHOULDER = dict(motorway=(1.2, 2.2), motorway_link=(.8, 1.2))       # seal outside the lanes, right and left of the direction of travel; the real edge comes from the photo and the laser
 
 
@@ -14,10 +16,11 @@ def load():
     T = Transformer.from_crs(4326, 2193, always_xy=True); W = []
     for w in json.load(open(DATA / 'osm/roads.json', encoding='utf8'))['elements']:
         t = w['tags']; h = t.get('highway')
-        if h not in BIG + STREET or t.get('area') == 'yes': continue
+        la, lo = (np.mean([q[k] for q in w['geometry']]) for k in ('lat', 'lon')); uni = t.get('name') in UNI and h in STREET + ('residential', 'living_street') and CAMPUS[0] < la < CAMPUS[2] and CAMPUS[1] < lo < CAMPUS[3] and t.get('motor_vehicle') != 'no' and t.get('access') != 'no'
+        if h not in BIG + STREET and not uni or t.get('area') == 'yes': continue
         x, y = T.transform([q['lon'] for q in w['geometry']], [q['lat'] for q in w['geometry']]); p = np.c_[np.array(x) - OX, np.array(y) - OY]; n = w['nodes']; one = t.get('oneway', 'yes' if h in BIG else 'no')
         if one == '-1': p, n, one = p[::-1], n[::-1], 'yes'
-        lanes = int(str(t.get('lanes', {'motorway': 3, 'motorway_link': 1}.get(h, 2))).split(';')[0]); W.append(dict(id=w['id'], kind=h, p=p, n=n, one=one == 'yes', lanes=lanes, layer=int(t.get('layer', 0)), bridge='bridge' in t and t['bridge'] != 'no', tunnel='tunnel' in t and t['tunnel'] != 'no', name=t.get('name', ''), ref=t.get('ref', ''), to=t.get('destination', ''), speed=t.get('maxspeed', '')))
+        lanes = int(str(t.get('lanes', {'motorway': 3, 'motorway_link': 1}.get(h, 2))).split(';')[0]); W.append(dict(uni=uni, id=w['id'], kind=h, p=p, n=n, one=one == 'yes', lanes=lanes, layer=int(t.get('layer', 0)), bridge='bridge' in t and t['bridge'] != 'no', tunnel='tunnel' in t and t['tunnel'] != 'no', name=t.get('name', ''), ref=t.get('ref', ''), to=t.get('destination', ''), speed=t.get('maxspeed', '')))
     return W
 
 
@@ -51,7 +54,13 @@ def choose(W):
         d, path = nx.single_source_dijkstra(G.reverse(copy=False), m, weight='len', cutoff=2500); t = sorted((d[n], n) for n in out if n in d and n != m)
         for _, n in t[:1]:
             for a, b in zip(path[n], path[n][1:]): keep.add(min(G[b][a].values(), key=lambda e: e['len'])['way'])
-    return [W[i] for i in sorted(keep)], stuck, G
+    H = nx.MultiDiGraph(); [H.add_edge(a, b, way=e['way']) for a, b, e in G.edges(data=True) if e['way'] in keep or W[e['way']]['kind'] in STREET or W[e['way']]['uni']]       # campus streets: those one can drive into and out of
+    big = max(nx.strongly_connected_components(H), key=len); U = {i for i, w in enumerate(W) if w['uni'] and w['n'][0] in big and w['n'][-1] in big}; live = lambda S: nx.MultiDiGraph([(a, b, dict(way=e['way'])) for a, b, e in G.edges(data=True) if e['way'] in S]); S = keep | U
+    while True:                                                     # cut back what ends blind
+        g = live(S); c = collections.Counter(n for i in S for n in (W[i]['n'][0], W[i]['n'][-1])); bad = {i for i in S - keep if any(c[n] < 2 or not g.in_degree(n) or not g.out_degree(n) for n in (W[i]['n'][0], W[i]['n'][-1]))}
+        if not bad: break
+        S -= bad
+    return [W[i] for i in sorted(S)], stuck, G
 
 
 def turnarounds(N):
@@ -73,7 +82,7 @@ def turnarounds(N):
         if k1 < len(a) - 2: go, home, sep = P[o][None], np.vstack([back[k1 + 1:][::-1], P[i]]), d1             # the way in starts further back: return beside our own road
         else: go, home, sep = np.vstack([P[o], on[:k2][::-1]]), P[i][None], d2                                # it starts further on: go on beside it
         A, B = go[-1], home[0]; d = u(go[-1] - go[-2]) if len(go) > 1 else u(a[-1] - a[-3]); right = np.array([d[1], -d[0]]); sep = (B - A) @ right; R = max(sep / 2, 17.); C = (A + B) / 2 + d * (R + 24); t = np.radians(np.linspace(195, -15, 22)); ring = C + R * (np.cos(t)[:, None] * right + np.sin(t)[:, None] * d)
-        p = np.vstack([go, ring, home]); assert sep > 5, sep; out.append(dict(id=-len(out) - 1, kind='motorway_link', p=p, n=[o] + [f't{o}_{j}' for j in range(len(p) - 2)] + [i], one=True, lanes=2, layer=0, bridge=False, tunnel=False, name='Turnaround (made up)', ref='', to='', speed='50')); print('turnaround at', P[o].round().tolist(), round(float(np.hypot(*np.diff(p, axis=0).T).sum())), 'm, carriageways', round(float(sep), 1), 'm apart')
+        p = np.vstack([go, ring, home]); assert sep > 5, sep; out.append(dict(id=-len(out) - 1, kind='motorway_link', p=p, n=[o] + [f't{o}_{j}' for j in range(len(p) - 2)] + [i], one=True, uni=False, lanes=2, layer=0, bridge=False, tunnel=False, name='Turnaround (made up)', ref='', to='', speed='50')); print('turnaround at', P[o].round().tolist(), round(float(np.hypot(*np.diff(p, axis=0).T).sum())), 'm, carriageways', round(float(sep), 1), 'm apart')
     return N + out
 
 
