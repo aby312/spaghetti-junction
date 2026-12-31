@@ -1,24 +1,11 @@
-"""Where cars start, the computer drivers' line, map and the small text files, for two layouts of the same roads.
-freeroam: the line is one closed grand tour of the junction; everybody else may drive anywhere. grafton: a drift loop of a kilometre, Port ramp, Stanley Street, hairpin on the crossing, Grafton Road."""
+"""Where cars start, the computer drivers' line, map and the small text files, for three layouts of the same roads.
+freeroam: the line is one closed grand tour, over the Harbour Bridge to Onewa Road and back; ramps: six kilometres of real off and on ramps (both: ways.py); everybody else may drive anywhere. grafton: a drift loop of a kilometre, Port ramp, Stanley Street, hairpin on the crossing, Grafton Road."""
 import json, os, struct
 import cv2, networkx as nx, numpy as np
 from scipy.ndimage import gaussian_filter1d as G1
 
 
-def tour(W):
-    """A closed way round that uses all three turnarounds, by the shortest roads between them."""
-    M = nx.MultiDiGraph()
-    for i, w in enumerate(W.N): L = float(np.hypot(*np.diff(w['p'], axis=0).T).sum()); M.add_edge(w['n'][0], w['n'][-1], way=i, len=L * (1 if w['kind'] in W.BIG else 6)); w['one'] or M.add_edge(w['n'][-1], w['n'][0], way=-i - 1, len=L * 6)
-    U = [w for w in W.N if w['name'].startswith('Turnaround')]; best = None
-    for o in ([0, 1, 2], [0, 2, 1]):
-        q = [U[k] for k in o]; path, tot = [], 0.
-        for a, b in zip(q, q[1:] + q[:1]):
-            d, n = nx.single_source_dijkstra(M, a['n'][-1], b['n'][0], weight='len'); tot += d; path += [min(M[x][y].values(), key=lambda e: e['len'])['way'] for x, y in zip(n, n[1:])] + [W.N.index(b)]
-        if best is None or tot < best[0]: best = tot, path
-    return best[1]
-
-
-PARK = 60 + 7 * np.arange(24)                       # freeroam: 24 places along the left edge of the motorway, 120 to 442 m after the line, 14 m apart and turned 22 degrees towards the road, so that a car drives off past the one in front (no pit lane there); points of the line, 2 m each
+PARKS = dict(freeroam=60 + 7 * np.arange(24), ramps=60 + 7 * np.arange(12))                       # freeroam: 24 places along the left edge of the motorway, 120 to 442 m after the line, 14 m apart and turned 22 degrees towards the road, so that a car drives off past the one in front (no pit lane there); points of the line, 2 m each
 LOOP = ((1022., 423.), (1192., 500.), (1335., 622.), (1331., 607.), (1197., 458.), (1089., 328.), (1064., 437.))       # places the drift loop goes by, in order
 
 
@@ -40,7 +27,7 @@ def corner(p, C, cut=17.):
     t = np.roll(p, -3, 0) - np.roll(p, 3, 0); a_ = np.arctan2(t[:, 1], t[:, 0]); bend = np.abs(np.angle(np.exp(1j * (np.roll(a_, -4) - np.roll(a_, 4))))) * (np.hypot(*(p - C).T) < 14); i = int(bend.argmax()); c = int(cut); A, B = p[i - c], p[i + c]; u, v = p[i - c + 2] - p[i - c - 2], p[i + c + 2] - p[i + c - 2]; m = np.linalg.solve(np.c_[u, -v], B - A)[0]; K = A + u * m; s = np.linspace(0, 1, 60)[:, None]; q = A * (1 - s) ** 2 + 2 * K * s * (1 - s) + B * s ** 2; return np.vstack([p[:i - c], q[:-1], p[i + c:]])
 
 
-def make(W): return dict(freeroam=layout(W, 'freeroam', W.NAME, tour(W)), grafton=layout(W, 'grafton', W.NAME + ' - Grafton Drift', loop(W)))
+def make(W): import ways; return dict(freeroam=layout(W, 'freeroam', W.NAME, ways.tour(W.N)), ramps=layout(W, 'ramps', W.NAME + ' - Ramps', ways.ramps(W.N)), grafton=layout(W, 'grafton', W.NAME + ' - Grafton Drift', loop(W)))
 
 
 def pitline(W):
@@ -73,8 +60,11 @@ def boxes(W):
     return out
 
 
+BEGIN = dict(freeroam=(-1500, -990), grafton=(1250, 531), ramps=(830, -1060))        # where the lap begins, on a straight that runs east
+
+
 def layout(W, stem, name, path):
-    drift = stem == 'grafton'; a, g, ax, D = W.a, W.g, W.ax, W.OUTD; P, Z = [], []
+    drift = stem == 'grafton'; PARK = PARKS.get(stem); a, g, ax, D = W.a, W.g, W.ax, W.OUTD; P, Z = [], []
     where = {}                                             # stations of every piece, in its own direction
     for r in W.R:
         for q in np.unique(r['own']): where[q] = r, np.flatnonzero(r['own'] == q)
@@ -89,7 +79,7 @@ def layout(W, stem, name, path):
         import line; own_ = W.SR[j]; T_ = W.cKDTree(p); W.mend(line.mend(p, z, x, half, W.solid(False), lambda q, h: W.within(q, h, -.05, skip=own_[T_.query(q)[1]], lanes=True, flat=2.))); p, L, R = line.ease(p, z, x, half, W.solid()); t, N = line.frame(p); d, j = W.TREE.query(p, 8); ok = np.abs(W.SH[j] - z[:, None]) < 1.; j = j[np.arange(n), np.where(ok.any(1), ok.argmax(1), 0)]; e = p - W.SC[j]; own = W.SH[j] + W.SG[j] * (e * W.ST[j]).sum(1) + W.SX[j] * (e * W.SN[j]).sum(1); z = np.where(W.SL[j] == -1, own, W.top(p, own)); x = W.SX[j] * np.sign((W.ST[j] * t).sum(1))
     half, off = (L + R) / 2, (R - L) / 2
     # begin on the long straight of the Northwestern, west of the junction
-    i0 = int(np.argmin(np.hypot(*(p - ((1250, 531) if drift else (-1500, -990))).T) + 1e3 * (t[:, 0] < 0))); roll = lambda v: np.roll(v, -i0, 0); p, z, t, N, half, off, x = map(roll, (p, z, t, N, half, off, x)); L, R = half - off, half + off
+    i0 = int(np.argmin(np.hypot(*(p - BEGIN[stem]).T) + 1e3 * (t[:, 0] < 0))); roll = lambda v: np.roll(v, -i0, 0); p, z, t, N, half, off, x = map(roll, (p, z, t, N, half, off, x)); L, R = half - off, half + off
     if not drift:                                          # grid and parked cars: the field stays together in the middle
         edge = L.copy(); k = np.arange(-130, PARK[-1] + 8); m = L.copy(); m[k] = np.minimum(m[k], 5.); L = np.minimum(L, line.early(m, 2.)); m = R.copy(); m[k] = np.minimum(m[k], 5.); R = np.minimum(R, line.early(m, 2.)); half, off = (L + R) / 2, (R - L) / 2
     A = ax(np.c_[p, z]); w = np.linspace(-1, 1, 7); O = half[:, None] * w; RV = ax(np.concatenate([p[:, None] + N[:, None] * O[..., None], (z[:, None] + x[:, None] * O)[..., None]], -1).reshape(-1, 3)).reshape(n, 7, 3); Lf = np.c_[N[:, 0], 0 * z, -N[:, 1]]; ds = np.r_[0, np.linalg.norm(np.diff(A, axis=0), axis=1)]; pay, _, S, _ = g.line_data(A, A, Lf, O, RV, half, off); r = np.array([q['radius'] for q in pay]); v = np.minimum(np.sqrt(9. * r), 55.)
@@ -112,5 +102,5 @@ def layout(W, stem, name, path):
     sf = lambda key, fr, valid=1, **x: dict(KEY=key, FRICTION=fr, DAMPING=0, WAV='', WAV_PITCH=0, FF_EFFECT='NULL', DIRT_ADDITIVE=0, IS_VALID_TRACK=valid, BLACK_FLAG_TIME=0, SIN_HEIGHT=0, SIN_LENGTH=0, IS_PITLANE=0, VIBRATION_GAIN=0, VIBRATION_LENGTH=0) | x
     a.ini(D / 'data/surfaces.ini', [(f'SURFACE_{i}', s) for i, s in enumerate((sf('ROAD', 1.), sf('YARD', .97), sf('GRASS', .62, WAV='grass.wav', DAMPING=.03, DIRT_ADDITIVE=1, SIN_HEIGHT=.03, SIN_LENGTH=.5, VIBRATION_GAIN=.2, VIBRATION_LENGTH=.6), *([sf('PITS', 1.) | dict(IS_PITLANE=int(drift))] if os.environ.get('ORIGINAL') else [])))]); a.ini(D / 'data/lighting.ini', [('LIGHTING', dict(SUN_PITCH_ANGLE=50, SUN_HEADING_ANGLE=30))])
     cams = list(range(0, n, 110)); a.ini(D / 'data/cameras.ini', [('HEADER', dict(VERSION=3, CAMERA_COUNT=len(cams), SET_NAME='Roadside'))] + [(f'CAMERA_{j}', (lambda M, q: dict(NAME=j, POSITION=' ,'.join(f'{c:.3f}' for c in M[3, :3]), FORWARD=' ,'.join(f'{c:.4f}' for c in q), UP='0 ,1 ,0', MIN_FOV=12, MAX_FOV=55, IN_POINT=round(i / n, 6), OUT_POINT=round(min(i + 110, n) / n, 6), SHADOW_SPLIT0=15, SHADOW_SPLIT1=80, SHADOW_SPLIT2=300, NEAR_PLANE=.3, FAR_PLANE=8000, MIN_EXPOSURE=0, MAX_EXPOSURE=10000, DOF_FACTOR=0, DOF_RANGE=10000, DOF_FOCUS=0, DOF_MANUAL=0, SPLINE='', SPLINE_ROTATION=0, FOV_GAMMA=.5, SPLINE_ANIMATION_LENGTH=15, IS_FIXED=0))(spot(i + 60, L[(i + 60) % n] - .3, 3.), -spot(i + 60, 0, 0)[2, :3])) for j, i in enumerate(cams)])
-    km = sum(len(r['c']) for r in W.R) * W.STEP / 1e3; (UI / 'ui_track.json').write_text(json.dumps(dict(name=name, description='Alpha, an early version. ' + ("A drift loop of a kilometre in Auckland's Grafton Gully: the banked Port ramp loop down to Stanley Street, a hairpin on the crossing, back and up round the corner into Grafton Road, over the bridge above itself. The rest of the junction is open too." if drift else f"Auckland's Central Motorway Junction at true scale, from laser survey data: {km:.0f} km of motorway, ramps, viaducts, tunnel and city streets, all joined up. Open two-directional roads to drive as you like; the line is one grand tour."), tags=['drift', 'circuit', 'city', 'original', 'New Zealand'] if drift else ['freeroam', 'motorway', 'city', 'original', 'New Zealand'], geotags=['-36.8630', '174.7590'], country='New Zealand', city='Auckland', length=str(int(S[-1])), width='6' if drift else '14', pitboxes=str(sum('_PIT_' in e[0] for e in E)), run='clockwise' if drift else 'open', author='Spaghetti Junction NZ project'), indent=1)); b = np.zeros((200, 355, 3), 'u1'); k = 200 / max(im.shape[:2]); q = cv2.resize(im, None, fx=k, fy=k, interpolation=cv2.INTER_AREA); y = np.zeros((200, 355, 4), 'u1'); oy, ox = (200 - q.shape[0]) // 2, (355 - q.shape[1]) // 2; y[oy:oy + q.shape[0], ox:ox + q.shape[1]] = q; cv2.imwrite(str(UI / 'outline.png'), y); pre = W.OUT_ / 'preview.jpg'; cv2.imwrite(str(UI / 'preview.png'), cv2.resize(cv2.imread(str(pre)), (355, 200), interpolation=cv2.INTER_AREA) if pre.exists() else y[..., :3])
-    print(f'{stem}: tightest radius {r.min():.0f} m, line {S[-1] / 1e3:.2f} km, about {sec / 60:.1f} min; {len(path)} pieces'); np.savez(W.DATA / ('grafton.npz' if drift else 'tour.npz'), p=p - N * off[:, None], z=z, half=half, line=p, x=x, L=L, R=R); return E
+    km = sum(len(r['c']) for r in W.R) * W.STEP / 1e3; (UI / 'ui_track.json').write_text(json.dumps(dict(name=name, description='Alpha, an early version. ' + ("A drift loop of a kilometre in Auckland's Grafton Gully: the banked Port ramp loop down to Stanley Street, a hairpin on the crossing, back and up round the corner into Grafton Road, over the bridge above itself. The rest of the junction is open too." if drift else 'Off the motorway and on again: Wellesley Street, Grafton Road, the Port ramp, Stanley Street, then south to Gillies Avenue and back. Real roads all the way round, and the rest of the map is open too.' if stem == 'ramps' else f"Auckland's Central Motorway Junction at true scale, from laser survey data: {km:.0f} km of motorway, ramps, viaducts, tunnel and city streets, with the Harbour Bridge and the universities, all joined up. Open two-directional roads to drive as you like; the line is one grand tour."), tags=['drift', 'circuit', 'city', 'original', 'New Zealand'] if drift else [stem if stem == 'ramps' else 'freeroam', 'motorway', 'city', 'original', 'New Zealand'], geotags=['-36.8630', '174.7590'], country='New Zealand', city='Auckland', length=str(int(S[-1])), width='6' if drift else '14', pitboxes=str(sum('_PIT_' in e[0] for e in E)), run='open' if stem == 'freeroam' else 'clockwise', author='Spaghetti Junction NZ project'), indent=1)); b = np.zeros((200, 355, 3), 'u1'); k = 200 / max(im.shape[:2]); q = cv2.resize(im, None, fx=k, fy=k, interpolation=cv2.INTER_AREA); y = np.zeros((200, 355, 4), 'u1'); oy, ox = (200 - q.shape[0]) // 2, (355 - q.shape[1]) // 2; y[oy:oy + q.shape[0], ox:ox + q.shape[1]] = q; cv2.imwrite(str(UI / 'outline.png'), y); pre = W.OUT_ / 'preview.jpg'; cv2.imwrite(str(UI / 'preview.png'), cv2.resize(cv2.imread(str(pre)), (355, 200), interpolation=cv2.INTER_AREA) if pre.exists() else y[..., :3])
+    print(f'{stem}: tightest radius {r.min():.0f} m, line {S[-1] / 1e3:.2f} km, about {sec / 60:.1f} min; {len(path)} pieces'); np.savez(W.DATA / dict(freeroam='tour.npz').get(stem, stem + '.npz'), p=p - N * off[:, None], z=z, half=half, line=p, x=x, L=L, R=R); return E

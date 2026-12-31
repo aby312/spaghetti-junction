@@ -9,12 +9,14 @@ from scipy.spatial import cKDTree
 from paths import DATA, OUT, OX, OY
 from roads import STEP
 X0, Y0, X1, Y1 = -2600, -2500, 2500, 6000; NX, NY = X1 - X0 + 1, Y1 - Y0 + 1                # nodes at whole metres, row 0 in the south
+SEA = -1.14                                      # the harbour's level in LINZ's heights, everywhere the same
 CLEAR, COVER, HEAD, LAP = 1.3, 2.2, 6.2, 4      # a deck stands this clear; a covered road lies this deep; a tunnel's floor under the land above; metres a deck reaches over the ground at its ends
 t0 = time.time(); say = lambda *a: print(f'{time.time() - t0:4.0f} s', *a, flush=True)
 
 
 PADS = [((1343., 628.), 15.5), ((1059., 462.5), 8.5)]  # paved ground wider than the roads through it, for the drift loop: Stanley Street at Alten Road (the hairpin), and the inside of the corner from Grafton Road into the Port ramp (made up)
 NUDGE = [((-682.3, 1627.3), (-619.1, 1578.4), .9)]                      # from, to (places on a road), metres to the left: beside a bridge whose edge wall needs the room
+ARCH = (-1049., 3242.), 215.                      # middle of the Harbour Bridge's arch, and how far its steel reaches: src/bridge.py builds it
 FOLLOW = [((1309., 655.), 14.)]                  # Alten Road, where its two one-way halves part
 LOT = lambda u, v: (1108. + .7071 * u - .7071 * v, 394. + .7071 * u + .7071 * v)      # the car park between Stanley Street and the motorway: metres along it (north-east), and towards the motorway
 PITS = [(1196.5, 457.), (1190., 455.5), LOT(94, -5), LOT(86, -3.5), LOT(76, -.5), LOT(66, .5), LOT(54, 1.), LOT(42, 1.5), LOT(32, 3.), LOT(8, 3.), LOT(1.5, 1.), LOT(-1, -4.5), LOT(1.5, -10), LOT(8, -12), LOT(28, -12), LOT(34, -15), LOT(35.5, -21), LOT(33, -28), (1151., 386.)]      # the pit lane, both layouts
@@ -29,7 +31,7 @@ def dem():
             if a >= c or b >= d: continue
             i0, i1, j0, j1 = int(np.ceil(a - X0)), int(np.floor(c - X0)) + 1, int(np.ceil(b - Y0)), int(np.floor(d - Y0)) + 1; q = s.read(1, window=from_bounds(X0 + i0 - .5 + OX, Y0 + j0 - .5 + OY, X0 + i1 - .5 + OX, Y0 + j1 - .5 + OY, s.transform), out_shape=(j1 - j0, i1 - i0), resampling=rasterio.enums.Resampling.bilinear, boundless=True, fill_value=np.nan)[::-1]
             q = np.where(q < -50, np.nan, q); m = np.isfinite(q); g[j0:j1, i0:i1][m] = q[m]
-    m = ~np.isfinite(g); say('no height for', round(m.mean() * 100, 1), '% (sea)'); g[m] = 0; return g
+    m = ~np.isfinite(g); say('no height for', round(m.mean() * 100, 1), '% (sea)'); g[m] = SEA; return g
 
 
 def where(R, p, q):
@@ -147,7 +149,7 @@ def main():
     say(add * STEP, 'm more of road on a deck, above another road')
     say('km on the ground, on decks, covered:', [round(sum((r['lev'] == l).sum() for r in R) * STEP / 1e3, 1) for l in (0, 1, -1)])
     # decks: laser cells and road cells, joined where they touch at the same height
-    m = P['k'] == 17; p, z = P['p'][m].astype('f8'), P['z'][m].astype('f8'); q = np.round(p).astype(int); m = (q[:, 0] >= X0) & (q[:, 0] <= X1) & (q[:, 1] >= Y0) & (q[:, 1] <= Y1); q, z = q[m], z[m]; c = (q[:, 1] - Y0) * NX + q[:, 0] - X0; o = np.lexsort((z, c)); c, z = c[o], z[o]; b = np.r_[True, (np.diff(c) > 0) | (np.diff(z) > 1.2)]; gid = np.cumsum(b) - 1; cnt = np.bincount(gid); cell = c[b]; med = np.bincount(gid, z) / cnt; ok = (cnt >= 2) & (med - G0.ravel()[cell] > .8); A = [cell[ok]], [med[ok]], [np.full(ok.sum(), .01)]
+    m = P['k'] == 17; p, z = P['p'][m].astype('f8'), P['z'][m].astype('f8'); arch = np.hypot(*(p - ARCH[0]).T) < ARCH[1]; top_ = np.zeros(len(p), bool); top_[arch] = np.abs(z[arch] - np.concatenate([r['h'] for r in R])[cKDTree(np.concatenate([r['c'] for r in R])).query(p[arch])[1]]) > 2.; p, z = p[~top_], z[~top_]; say(int(top_.sum()), 'points of the Harbour Bridge\'s steel and piers left out of the decks'); q = np.round(p).astype(int); m = (q[:, 0] >= X0) & (q[:, 0] <= X1) & (q[:, 1] >= Y0) & (q[:, 1] <= Y1); q, z = q[m], z[m]; c = (q[:, 1] - Y0) * NX + q[:, 0] - X0; o = np.lexsort((z, c)); c, z = c[o], z[o]; b = np.r_[True, (np.diff(c) > 0) | (np.diff(z) > 1.2)]; gid = np.cumsum(b) - 1; cnt = np.bincount(gid); cell = c[b]; med = np.bincount(gid, z) / cnt; ok = (cnt >= 2) & (med - G0.ravel()[cell] > .8); A = [cell[ok]], [med[ok]], [np.full(ok.sum(), .01)]
     for r in R:
         s = r['lev'] == 1; s = near_(s, LAP + 1) > 0; i, h, w = ribbon(r, s); A[0].append(i); A[1].append(h); A[2].append(w)
     C, H, W = map(np.concatenate, A); o = np.lexsort((H, C)); C, H, W = C[o], H[o], W[o]; b = np.r_[True, (np.diff(C) > 0) | (np.diff(H) > 1.)]; gid = np.cumsum(b) - 1; C = C[b]; H = np.bincount(gid, H * W) / np.bincount(gid, W); W = np.bincount(gid, W); say(len(C), 'deck cells')

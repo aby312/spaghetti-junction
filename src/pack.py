@@ -1,10 +1,10 @@
-"""The EVO zip for other people: FROM=<folder holding spaghetti_nz> python src/pack.py -> C:/Data/spaghetti-nz/release/SpaghettiJunctionNZ_EVO.zip. Nothing is published by this.
+"""The EVO zip for other people: FROM=<folder holding spaghetti_nz> python src/pack.py -> C:/Data/spaghetti-nz-2/release/SpaghettiJunctionNZ_EVO.zip. Nothing is published by this.
 Every file is searched for anything private, packed, read back and compared with the installed track. It differs from the installed one only by read_me.txt, CREDITS.txt and acecm_track.json, the mark without which ACECM takes a dropped zip for half a car.
 The list of private words is kept in another project that is not public."""
 import hashlib, json, os, sys, time, zipfile
 from pathlib import Path
 sys.path.insert(0, 'C:/Projects/scenic-ohakune/src'); os.environ.setdefault('TRACK', 'ohakune'); from pack_ohakune import WORDS, MORE, TEXT           # read only
-ID = 'spaghetti_nz'; T = Path(os.environ.get('FROM', 'C:/Data/spaghetti-nz/final')) / ID; OUT = Path(os.environ.get('RELEASE', 'C:/Data/spaghetti-nz/release')); LIVE = Path.home() / f'Saved Games/ACE/mods/content/tracks/{ID}'; NAME = 'SpaghettiJunctionNZ_EVO.zip'
+ID = 'spaghetti_nz'; T = Path(os.environ.get('FROM', 'C:/Data/spaghetti-nz-2/final')) / ID; OUT = Path(os.environ.get('RELEASE', 'C:/Data/spaghetti-nz-2/release')); LIVE = Path.home() / f'Saved Games/ACE/mods/content/tracks/{ID}'; NAME = 'SpaghettiJunctionNZ_EVO.zip'
 READ = """SPAGHETTI JUNCTION NZ (alpha) for Assetto Corsa EVO
 
 Auckland's Spaghetti Junction: 46 km of motorway, ramps and city streets, all driveable. It's an early version and rougher than my other tracks.
@@ -49,7 +49,7 @@ It's a game track, not a map.
 
 def original():
     """python src/pack.py original -> SpaghettiJunctionNZ_AssettoCorsa.zip: out/original for other people, searched, packed, read back."""
-    T = Path(__file__).parents[1] / 'out/original' / ID; F = sorted(p for p in T.rglob('*') if p.is_file()); want = {f'content/tracks/{ID}/{p.relative_to(T).as_posix()}': p.read_bytes() for p in F}; want |= {'Spaghetti Junction - read me.txt': READ_AC.encode(), f'content/tracks/{ID}/credits.txt': CREDITS.encode()}
+    T = Path(__file__).parents[1] / 'out2/original' / ID; F = sorted(p for p in T.rglob('*') if p.is_file()); want = {f'content/tracks/{ID}/{p.relative_to(T).as_posix()}': p.read_bytes() for p in F}; want |= {'Spaghetti Junction - read me.txt': READ_AC.encode(), f'content/tracks/{ID}/credits.txt': CREDITS.encode()}
     bad = [(n, w) for n, b in want.items() for w in [private(b, n)] if w]; print(len(F), 'files searched,', len(bad), 'with something private', bad[:9]); assert not bad; OUT.mkdir(parents=True, exist_ok=True); out = OUT / 'SpaghettiJunctionNZ_AssettoCorsa.zip'
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z: [z.writestr(n, b) for n, b in want.items()]
     with zipfile.ZipFile(out) as z: assert {n: sha(z.read(n)) for n in z.namelist()} == {n: sha(b) for n, b in want.items()}, 'read back different'

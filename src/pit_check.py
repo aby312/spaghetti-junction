@@ -4,7 +4,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 from hits import Hit, solid_points
 sys.path.insert(0, 'C:/Projects/scenic-drive-nz/src'); import check_ac
-D = pathlib.Path(__file__).parents[1] / 'out/original/spaghetti_nz'; me = check_ac.read(D / 'spaghetti_nz.kn5')[4]; F = lambda p: np.concatenate([(V[I][:, :, [0, 2, 1]] * (1, -1, 1)).astype(float) for n, V, I, *_ in me if re.match(p, n)]); PIT, REST, W = Hit(F(r'\d+PITS_')), Hit(F(r'\d+(ROAD|YARD|GRASS)_')), cKDTree(solid_points(F(r'\d+WALL_'))); bad = 0
+D = pathlib.Path(__file__).parents[1] / 'out2/original/spaghetti_nz'; me = check_ac.read(D / 'spaghetti_nz.kn5')[4]; F = lambda p: np.concatenate([(V[I][:, :, [0, 2, 1]] * (1, -1, 1)).astype(float) for n, V, I, *_ in me if re.match(p, n)]); PIT, REST, W = Hit(F(r'\d+PITS_')), Hit(F(r'\d+(ROAD|YARD|GRASS)_')), cKDTree(solid_points(F(r'\d+WALL_'))); bad = 0
 
 
 def ai(f): b = f.read_bytes(); n = struct.unpack_from('<4i', b)[1]; return np.frombuffer(b, [('p', '<3f4'), ('d', '<f4'), ('i', '<i4')], n, 16)['p'][:, [0, 2, 1]].astype(float) * (1, -1, 1)
@@ -13,13 +13,13 @@ def car(p, f, grow=0.): u, v = np.meshgrid(np.linspace(-2.35 - grow, 2.35 + grow
 def inside(q, p, f): e = q - p; return ((np.abs(e @ f) < 2.35) & (np.abs(e @ np.array([-f[1], f[0]])) < 1.)).any()
 
 
-for lay in ('grafton', 'freeroam'):
+for lay in ('grafton', 'freeroam', 'ramps'):
     dm = check_ac.read(D / f'start_{lay}.kn5')[3]; B = [(M[3, [0, 2]] * (1, -1), M[2, [0, 2]] * (1, -1) / np.hypot(*M[2, [0, 2]]), M[3, 1]) for k, M in sorted(dm.items(), key=lambda q: int(q[0].split('_')[-1]) if q[0].split('_')[-1].isdigit() else 0) if '_PIT_' in k]; L, R = ai(D / lay / 'ai/pit_lane.ai'), ai(D / lay / 'ai/fast_lane.ai'); K = cKDTree(L[:, :2]); print(lay, len(B), 'boxes')
     P = np.array([b[0] for b in B]); say(cKDTree(P).query(P, 2)[0][:, 1].min() > 8.2, f'nearest two boxes {cKDTree(P).query(P, 2)[0][:, 1].min():.1f} m apart'); say(K.query(P)[0].max() < 11, f'boxes {K.query(P)[0].min():.1f} to {K.query(P)[0].max():.1f} m from the pit line')
     X = np.frombuffer((D / lay / 'ai/pit_lane.ai').read_bytes(), '<f4', len(L) * 18, 16 + 20 * len(L) + 4).reshape(-1, 18); g = [np.hypot(*(R[:, :2] - L[i, :2]).T).min() for i in (0, -1)]; say(max(g) < 1.1, f'pit line begins and ends {g[0]:.1f} and {g[1]:.1f} m from the driving line'); say(not (X[:, 2] > 0).any() and (X[:5, 1] == 1).all(), 'no brake in the pit line, throttle at its start'); s_ = np.diff(L, axis=0); say(np.abs(s_[:, 2] / np.linalg.norm(s_, axis=1)).max() < .12 and .3 < np.linalg.norm(s_, axis=1).min() and np.abs(np.diff(s_[:, 2])).max() < .08, f'pit line without jumps: {np.linalg.norm(s_, axis=1).min():.1f} to {np.linalg.norm(s_, axis=1).max():.1f} m between points')
     if lay == 'grafton':
         on = [np.isfinite(PIT(np.c_[car(p, f), np.full(45, h)], -1., 1.)).all() for p, f, h in B]; say(all(on), f'{sum(on)} of {len(B)} boxes wholly on pit surface'); s = np.isfinite(PIT(L, -1., .6)); k = np.flatnonzero(s); say(len(k) and s[k[0]:k[-1] + 1].all(), f'pit surface along the line from {k[0]} to {k[-1]} m of {len(L)}, in one piece; its ends {np.hypot(*(R[:, :2] - L[k[0], :2]).T).min():.0f} and {np.hypot(*(R[:, :2] - L[k[-1], :2]).T).min():.0f} m from the driving line')
-    for l2 in ('freeroam', 'grafton'):
+    for l2 in ('freeroam', 'ramps', 'grafton'):
         r = ai(D / l2 / 'ai/fast_lane.ai'); t = np.roll(r, -1, 0)[:, :2] - np.roll(r, 1, 0)[:, :2]; t /= np.hypot(*t.T)[:, None]; q = np.concatenate([np.c_[r[:, :2] + np.c_[-t[:, 1], t[:, 0]] * o, r[:, 2]] for o in np.arange(-6, 6.1, 1.)]); lay == 'grafton' and say(not np.isfinite(PIT(q, -1.5, 1.)).any(), f'no pit surface within 6 m of the {l2} driving line')
     worst = 99.; hit = []; wall = 99.; hole = 0; turn = 0.
     for j, (p, f, h) in enumerate(B):

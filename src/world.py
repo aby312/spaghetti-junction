@@ -4,7 +4,7 @@ import cv2, numpy as np
 from scipy.ndimage import map_coordinates
 from scipy.spatial import cKDTree
 from paths import DATA
-from layers import X0, Y0, NX, NY, PADS, PITS, LOT, where
+from layers import X0, Y0, NX, NY, PADS, PITS, LOT, SEA, where
 from roads import LANE, STEP, STREET
 from points import photo
 R = pickle.load(open(DATA / 'roads2.pkl', 'rb')); N = pickle.load(open(DATA / 'net.pkl', 'rb')); D = pickle.load(open(DATA / 'decks.pkl', 'rb')); _z = np.load(DATA / 'layers.npz'); G, ROAD, UNDER, G0 = (_z[k] for k in ('G', 'road', 'under', 'G0'))
@@ -30,7 +30,7 @@ def turnland():
     return np.load(f)
 
 
-TURNLAND = turnland()
+TURNLAND = turnland(); WET = cv2.morphologyEx((np.abs(G0 - SEA) < .015).astype('u1'), cv2.MORPH_OPEN, np.ones((9, 9), 'u1'))                # the harbour
 
 
 def within(p, z, margin=0., skip=None, lanes=False, rank=None, k=28, flat=.8, only=None):
@@ -96,6 +96,9 @@ def paint(x0, y0, w, h, res, d=None):
     if d is None:
         t = cv2.remap(TURNLAND, (X - X0).astype('f4'), (Y - Y0).astype('f4'), cv2.INTER_LINEAR, borderValue=0)[..., None]
         if t.any(): v = 1 + .13 * soft(X, Y, 6., 5) + .09 * soft(X, Y, .5, 6); im = im * (1 - t) + np.stack([88 * v, 98 * v, 58 * v], -1) * t
+    if d is None:                                          # water: the photo has boats' wakes, glare and sheet edges in it
+        t = cv2.remap(WET.astype('f4'), (X - X0).astype('f4'), (Y - Y0).astype('f4'), cv2.INTER_LINEAR, borderValue=1)[..., None]
+        if t.any(): v = 1 + .06 * soft(X, Y, 9., 14) + .04 * soft(X, Y, .8, 15); im = im * (1 - t) + np.stack([46 * v, 74 * v, 78 * v], -1) * t
     m = ribbons(x0, y0, n, res, (0,) if d is None else (0, 1), (lambda p: deck(d, p)) if d is not None else None, grow=.75)
     if m.any():                                            # new seal: dark, with the slow light and dark of the photo and the marks of traffic
         g = im.mean(2); s = 2.5 / res; b = cv2.GaussianBlur(np.minimum(g, 110) * m, (0, 0), s) / np.maximum(cv2.GaussianBlur(m, (0, 0), s), 1e-3); f = (b / 66).clip(.88, 1.14); v = 63 * f * (1 + .035 * soft(X, Y, 1.7, 1) + .03 * soft(X, Y, .28, 2)) ; f_, red = worn(X, Y, res, d, m); v = v * f_; road = np.stack([v * (1. + .20 * red), v * (1 - .08 * red), v * (.99 - .15 * red)], -1); im = im * (1 - m[..., None]) + road * m[..., None]

@@ -4,11 +4,11 @@ import os, pathlib, sys
 import numpy as np
 from matplotlib.path import Path
 sys.path.insert(0, 'C:/Projects/scenic-drive-nz/src'); from kspkg import message
-R = pathlib.Path(os.environ.get('BUILT', 'C:/Data/spaghetti-nz/built')) / 'spaghetti_nz/containers'; bad = 0; CUT = 'cut' in sys.argv; sys.argv = [q for q in sys.argv if q != 'cut']
-for lay, f in (('freeroam', 'tour'), ('grafton', 'grafton')):
+R = pathlib.Path(os.environ.get('BUILT', 'C:/Data/spaghetti-nz-2/built')) / 'spaghetti_nz/containers'; bad = 0; CUT = 'cut' in sys.argv; sys.argv = [q for q in sys.argv if q != 'cut']
+for lay, f in (('freeroam', 'tour'), ('ramps', 'ramps'), ('grafton', 'grafton')):
     F = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 and lay == 'grafton' else R / f'pitlane_zones_{lay}.scene'
     if not F.exists(): print(lay, 'has no pit zones'); continue
-    m = message('SceneData')(); m.ParseFromString(F.read_bytes()); t = np.load(f'C:/Data/spaghetti-nz/{f}.npz'); p, w = t['p'], t['half']; d = np.roll(p, -1, 0) - np.roll(p, 1, 0); d /= np.hypot(*d.T)[:, None]; n = np.c_[-d[:, 1], d[:, 0]]; o = np.linspace(-1, 1, 21); q = (p[:, None] + n[:, None] * (o * w[:, None])[..., None]).reshape(-1, 2); off = np.abs(np.tile(o, len(p)) * np.repeat(w, 21)); found = 0
+    m = message('SceneData')(); m.ParseFromString(F.read_bytes()); t = np.load(f'C:/Data/spaghetti-nz-2/{f}.npz'); p, w = t['p'], t['half']; d = np.roll(p, -1, 0) - np.roll(p, 1, 0); d /= np.hypot(*d.T)[:, None]; n = np.c_[-d[:, 1], d[:, 0]]; o = np.linspace(-1, 1, 21); q = (p[:, None] + n[:, None] * (o * w[:, None])[..., None]).reshape(-1, 2); off = np.abs(np.tile(o, len(p)) * np.repeat(w, 21)); found = 0
     if CUT:
         from shapely.geometry import LineString, Polygon
         from shapely.ops import unary_union

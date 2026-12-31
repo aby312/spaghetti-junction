@@ -6,7 +6,7 @@ from scipy.ndimage import gaussian_filter1d as G1
 from scipy.spatial import cKDTree
 from paths import DATA
 from points import dense
-STEP, MAXG, SKIP = 2., .13, 75                     # metres, steepest road, stations a gap may be long
+STEP, MAXG, SKIP, HILL = 2., .13, 75, .26                     # metres, steepest road, stations a gap may be long, steepest street round the universities
 LANE = dict(motorway=3.5, motorway_link=3.6); PAD = dict(motorway=3.2, motorway_link=2.)     # width of a lane; seal outside the lanes, both sides together
 
 
@@ -68,7 +68,7 @@ def track(c, own, N, T, z, k, tied):
                 if open_[i] - open_[j] > SKIP: break
                 for b, (zb, kb, cb) in enumerate(C[j]):
                     g = abs(za - zb) / ((i - j) * STEP)
-                    if g < MAXG or abs(za - zb) < .15:
+                    if g < (HILL if N[own[i]]['uni'] else MAXG) or abs(za - zb) < .15:
                         v = best[j][b] + ca + skipcost + .4 * g + 6 * max(g - .07, 0) * (i - j)
                         if v < best[i][a]: best[i][a] = v; back[i][a] = (j, b)
                 if best[i][a] < low[j] + skipcost: break                                  # nothing further back can be cheaper

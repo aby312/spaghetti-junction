@@ -1,10 +1,10 @@
 """Drivable surface on the finished file: every road from wall to wall or to the edge of the seal, drops beyond it, the drivers' line, and the way from every pit place to the road, a point each 25 cm across and 50 cm along. Lists holes, and steps between neighbours beyond the road's own slope; a slope to a lower carriageway counts as steps too, so look at the places. Exit 1 = somewhere it falls by more than a metre.
-python src/surface.py [finished EVO track folder]; without one: the build in out/ac."""
+python src/surface.py [finished EVO track folder]; without one: the build in out2/ac."""
 import os,sys,re,pickle; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); from hits import *; import line; import numpy as np, struct
 from pathlib import Path
 from scipy.spatial import cKDTree
 sys.path.insert(0,'C:/Projects/scenic-drive-nz/src'); [sys.modules.pop(m,None) for m in ('paths',)]; import check_ac
-D=Path(__file__).parents[1]/('out/original' if os.environ.get('ORIGINAL') else 'out/ac'); DATA=Path('C:/Data/spaghetti-nz'); 
+D=Path(__file__).parents[1]/('out2/original' if os.environ.get('ORIGINAL') else 'out2/ac'); DATA=Path('C:/Data/spaghetti-nz-2'); 
 def evo(d):
     """Solid faces of a finished EVO track folder: ground, walls."""
     from kspkg import message; import pathlib
@@ -56,8 +56,9 @@ res.sort(reverse=True); go=[q for q in res if q[0]>=1.5]; print('OPEN DROPS of m
 for nm,B in (('inside a lane',ST[ST[:,4]>0]),('shoulders',ST[ST[:,4]<=0])):
     g=groups(B,[5,6],0); g.sort(key=lambda a:-a[:,0].max()); print('STEPS over 3 cm,',nm,len(B),'pairs,',len(g),'places'); [print('   %.0f cm, road %d at %.0f m, %.2f m inside the lane edge, %s, at %d %d'%(a[:,0].max()*100,a[a[:,0].argmax(),1],a[a[:,0].argmax(),2],a[a[:,0].argmax(),4],'along' if a[a[:,0].argmax(),7]==0 else 'across',*a[a[:,0].argmax(),5:7])) for a in g[:14]]
 # the tour, line +- limits; ways out of the pit places; the pit lane
-q=np.load(DATA/'tour.npz'); p=q['line']; s=np.arange(len(p))*2.; u=np.arange(0,s[-1],du); v,P,ok,e=strip(fine(p,s,u),fine(q['z'],s,u),fine(q['x'],s,u),fine(q['R'],s,u)+1.,fine(q['L'],s,u)+1.); hole,d1,d2=judge('tour',v,P,ok,e); i=np.unravel_index(d1.argmax(),d1.shape); j=np.unravel_index(d2.argmax(),d2.shape); print('TOUR, limits + 1 m: %d points, holes %d, largest step along %.1f cm at %.0f m offset %.1f, across %.1f cm at %.0f m offset %.1f'%(ok.sum(),hole.sum(),d1.max()*100,u[i[0]],v[i[1]],d2.max()*100,u[j[0]],v[j[1]]))
-for lay in ('freeroam','grafton'):
+for nm_ in ('tour','ramps'):
+    q=np.load(DATA/f'{nm_}.npz'); p=q['line']; s=np.arange(len(p))*2.; u=np.arange(0,s[-1],du); v,P,ok,e=strip(fine(p,s,u),fine(q['z'],s,u),fine(q['x'],s,u),fine(q['R'],s,u)+1.,fine(q['L'],s,u)+1.); hole,d1,d2=judge(nm_,v,P,ok,e); i=np.unravel_index(d1.argmax(),d1.shape); j=np.unravel_index(d2.argmax(),d2.shape); print(nm_.upper()+', limits + 1 m: %d points, holes %d, largest step along %.1f cm at %.0f m offset %.1f, across %.1f cm at %.0f m offset %.1f'%(ok.sum(),hole.sum(),d1.max()*100,u[i[0]],v[i[1]],d2.max()*100,u[j[0]],v[j[1]]))
+for lay in ('freeroam','ramps','grafton'):
     dm=check_ac.read(D/f'spaghetti_nz/start_{lay}.kn5')[3]; b=(D/f'spaghetti_nz/{lay}/ai/fast_lane.ai').read_bytes(); n=struct.unpack_from('<4i',b)[1]; L=np.frombuffer(b,[('p','<3f4'),('d','<f4'),('i','<i4')],n,16)['p'][:,[0,2,1]]*(1,-1,1); b=(D/f'spaghetti_nz/{lay}/ai/pit_lane.ai').read_bytes(); m=struct.unpack_from('<4i',b)[1]; Q=np.frombuffer(b,[('p','<3f4'),('d','<f4'),('i','<i4')],m,16)['p'][:,[0,2,1]]*(1,-1,1)
     worst=(0,); holes=0; cnt=0
     def way(A,name):
@@ -68,7 +69,7 @@ for lay in ('freeroam','grafton'):
             if a>worst[0]: worst=(a,name,PP[k].round(1).tolist())
     for k,M in dm.items():
         if '_PIT_' not in k: continue
-        a=np.array([M[3,0],-M[3,2],M[3,1]]); f=np.array([M[2,0],-M[2,2]]); T=L if lay=='freeroam' else Q; i=int(np.hypot(*(T[:,:2]-a[:2]).T).argmin()); e=T[(i+ (15 if lay=='freeroam' else 8))%len(T)] if lay=='freeroam' else T[min(i+8,len(T)-1)]; m1=np.r_[a[:2]+f*6,(a[2]+e[2])/2]; w=np.linspace(0,1,40)[:,None]; way(a*(1-w)**2+2*m1*w*(1-w)+e*w*w,k)
+        a=np.array([M[3,0],-M[3,2],M[3,1]]); f=np.array([M[2,0],-M[2,2]]); T=L if lay!='grafton' else Q; i=int(np.hypot(*(T[:,:2]-a[:2]).T).argmin()); e=T[(i+ (15 if lay!='grafton' else 8))%len(T)] if lay!='grafton' else T[min(i+8,len(T)-1)]; m1=np.r_[a[:2]+f*6,(a[2]+e[2])/2]; w=np.linspace(0,1,40)[:,None]; way(a*(1-w)**2+2*m1*w*(1-w)+e*w*w,k)
     print(lay,'pit places to the road:',cnt,'points, holes',holes,', largest step %.1f cm'%(worst[0]*100),worst[1:])
     worst=(0,); holes=0; cnt=0; E=L[int(np.hypot(*(L[:,:2]-Q[-1,:2]).T).argmin())]
     if lay=='grafton': way(Q,'pit lane'); print('pit lane:',cnt,'points, holes',holes,'largest step %.1f cm'%(worst[0]*100),worst[1:],'end to line %.1f m'%np.hypot(*(E-Q[-1])[:2]))

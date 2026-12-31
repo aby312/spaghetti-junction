@@ -1,4 +1,4 @@
-"""The junction as an original-Assetto-Corsa track, which ACECM's converter turns into an EVO one: python src/build.py -> out/ac/spaghetti_nz
+"""The junction as an original-Assetto-Corsa track, which ACECM's converter turns into an EVO one: python src/build.py -> out2/ac/spaghetti_nz
 Writer and materials come from the Scenic Drive project (C:/Projects/scenic-drive-nz/src)."""
 import json, os, pathlib, struct, sys, time
 from concurrent.futures import ThreadPoolExecutor
@@ -131,11 +131,13 @@ def land():
     q_ = np.floor(c / 200).astype(int)
     for k in np.unique(q_[steep], axis=0): j, inv = np.unique(T[steep & (q_ == k).all(1)], return_inverse=True); put('bank', V[j], inv.reshape(-1, 3), np.c_[(V[j, 0] + V[j, 1]) / 5, -V[j, 2] / 3.5], CONC2, 'wall', N=VN[j])
     T, c, isroad, soft_ = T[~steep], c[~steep], isroad[~steep], soft_[~steep]; t = np.floor(c / T_).astype(int); key = (t[:, 0] + 100) * 1000 + t[:, 1] + 100; o = np.argsort(key, kind='stable'); u, s = np.unique(key[o], return_index=True); jobs = []
+    wet_ = (WET[tuple(np.round(c[:, ::-1] - (Y0, X0)).astype(int).clip(0, (NY - 1, NX - 1)).T)] > 0) & ~isroad
     for k, f in zip(u, np.split(o, s[1:])):
         x0, y1 = (k // 1000 - 100) * T_, (k % 1000 - 99) * T_; near = dist[max(y1 - T_ - Y0, 0):max(y1 - Y0, 1), max(x0 - X0, 0):max(x0 + T_ - X0, 1)].min(); jobs.append((x0, y1, f, .125 if near < 25 else .5 if near < 350 else 2.))
     for x0, y1, f, r in jobs:
         n = f'g_{x0}_{y1}'.replace('-', 'm'); want(n, (x0, y1, T_, T_, r, None, None))
-        for kind, m in (('road', isroad[f]), ('yard', ~isroad[f] & ~soft_[f]), ('grass', ~isroad[f] & soft_[f])):
+        for kind, m in (('road', isroad[f]), ('yard', ~isroad[f] & ~soft_[f] & ~wet_[f]), ('grass', ~isroad[f] & soft_[f] & ~wet_[f]), ('sea', wet_[f])):
+            if m.any() and kind == 'sea': q, inv = np.unique(T[f[m]], return_inverse=True); put('sea', V[q], inv.reshape(-1, 3), V[q, :2] / 60, WATER, 'grass', up=True); continue
             if m.any(): q, inv = np.unique(T[f[m]], return_inverse=True); put('land', V[q], inv.reshape(-1, 3), np.c_[(V[q, 0] - x0) / T_, (y1 - V[q, 1]) / T_], soil(n, n, kind), kind, up=True, N=VN[q])
     lap(f'ground in {len(jobs)} tiles')
 
@@ -597,8 +599,8 @@ def pits():
 
 
 if __name__ == '__main__':
-    import shutil; [shutil.rmtree(OUTD / q, ignore_errors=True) for q in ('ai', 'data', 'ui', 'freeroam', 'grafton')]; [(OUTD / q).unlink(missing_ok=True) for q in ('models.ini', 'map.png')]; OUTD.mkdir(parents=True, exist_ok=True); CONC = a.plain('concrete', a.tex('concrete', aged((140, 137, 129), 3)), .9); PANEL = a.plain('panel', a.tex('panel', aged((134, 132, 126), 5, .15, 4)), .9); FOLD = a.plain('folded', a.tex('folded', folded()), .9); CONC2 = colour('concrete_dark', (128, 125, 118)); CONC3 = colour('concrete_pale', (196, 194, 188)); CREAM = colour('cream', (206, 192, 156)); RIBBED = a.plain('ribbed', a.tex('ribbed', ribbed()), .9); LIGHT = colour('lightstrip', (255, 236, 190), glow=3.); DARK = colour('dark', (40, 40, 40)); STEEL = colour('steel', (150, 153, 155), .6); [twin(m) for m in (CONC, CONC2, CREAM, RIBBED, PANEL, FOLD)]; WHITE = colour('white_paint', (226, 226, 220), .8, 4); ROOF = [colour('roof_a', (118, 118, 116)), colour('roof_b', (150, 150, 148)), colour('roof_c', (104, 84, 76))]
-    land(); walls(); decks(); covered(); holes(); edges(); guard(); lines(); lamps(); gantries(); overhead(); bends(); town()
+    import shutil; [shutil.rmtree(OUTD / q, ignore_errors=True) for q in ('ai', 'data', 'ui', 'freeroam', 'grafton', 'ramps')]; [(OUTD / q).unlink(missing_ok=True) for q in ('models.ini', 'map.png')]; OUTD.mkdir(parents=True, exist_ok=True); CONC = a.plain('concrete', a.tex('concrete', aged((140, 137, 129), 3)), .9); PANEL = a.plain('panel', a.tex('panel', aged((134, 132, 126), 5, .15, 4)), .9); FOLD = a.plain('folded', a.tex('folded', folded()), .9); CONC2 = colour('concrete_dark', (128, 125, 118)); CONC3 = colour('concrete_pale', (196, 194, 188)); CREAM = colour('cream', (206, 192, 156)); RIBBED = a.plain('ribbed', a.tex('ribbed', ribbed()), .9); LIGHT = colour('lightstrip', (255, 236, 190), glow=3.); DARK = colour('dark', (40, 40, 40)); STEEL = colour('steel', (150, 153, 155), .6); [twin(m) for m in (CONC, CONC2, CREAM, RIBBED, PANEL, FOLD)]; WATER = colour('water', (46, 74, 78), .12, 10); WHITE = colour('white_paint', (226, 226, 220), .8, 4); ROOF = [colour('roof_a', (118, 118, 116)), colour('roof_b', (150, 150, 148)), colour('roof_c', (104, 84, 76))]
+    land(); walls(); decks(); covered(); holes(); edges(); guard(); lines(); lamps(); gantries(); overhead(); bends(); town(); import bridge; bridge.build(sys.modules[__name__])
     np.save(DATA / 'lamps.npy', np.array(LAMPS)); painted(); import routes; E = routes.make(sys.modules[__name__]); os.environ.get('ORIGINAL') and pits(); lap('routes')
     with ThreadPoolExecutor(6) as ex: [None for _ in ex.map(lambda n: len(a.packed(n)), list(a.TEX))]
     lap('pictures packed'); a.write(OUTD / f'{ID}.kn5')

@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image
 HERE = pathlib.Path(__file__).parents[1]; sys.path.insert(0, 'C:/Projects/scenic-drive-nz/src'); from kspkg import decode, encode, message
 import check_ac
-ID = 'spaghetti_nz'; B_ = os.environ.get('BUILT', 'C:/Data/spaghetti-nz/built'); R, KEEP = pathlib.Path(B_) / ID, pathlib.Path(B_ + '_look_before'); K = HERE / f'out/ac/{ID}/{ID}.kn5'; CONV = 'D:/Data/scenic-drive-nz/acecm/root/data/bundle/tools/aceconv.exe'
+ID = 'spaghetti_nz'; B_ = os.environ.get('BUILT', 'C:/Data/spaghetti-nz-2/built'); R, KEEP = pathlib.Path(B_) / ID, pathlib.Path(B_ + '_look_before'); K = HERE / f'out2/ac/{ID}/{ID}.kn5'; CONV = 'D:/Data/scenic-drive-nz/acecm/root/data/bundle/tools/aceconv.exe'
 F = lambda v: {'asFloat': float(v)}; V4 = lambda c: {'asVector4': dict(zip('xyzw', (*map(float, c), 1.)))}; LUM = np.array([.2126, .7152, .0722]); T_ = 'content\\tracks\\common_assets\\textures\\'; VEG = 'content\\tracks\\common_assets\\meshes\\vegetation\\'
 # picture, its mean light (red, green, blue), tiles per metre, relief, roughness (times the map), reflectance
 GRASS = (T_ + 'grass\\grass_2\\grass_2', '_general_albedo', (.1914, .1833, .1410), .125, 2., 1.1, .18)
@@ -96,7 +96,7 @@ def scene():
     ids = {a.guid for a in m.scene_actors}; new = []
     for i, (a, j, mesh, P, E, S) in enumerate(add): b = type(a)(); b.CopyFrom(a); b.name = f'{a.name}_{j}'; b.guid = 7300000000000000000 + i; assert b.guid not in ids; w = b.actor.instanced_static_mesh; w.mesh_path = VEG + mesh; w.instance_set.positions[:], w.instance_set.rotations[:], w.instance_set.scales[:] = (x.ravel().tolist() for x in (P, E, S)); new.append(b)
     empty = [j for j, a in enumerate(m.scene_actors) if a.actor.HasField('instanced_static_mesh') and not a.actor.instanced_static_mesh.instance_set.positions]; [m.scene_actors.__delitem__(j) for j in reversed(empty)]; m.scene_actors.extend(new); print(f'  {n} far pictures and birches are whole trees now, in {len(new)} groups')
-    L = np.load('C:/Data/spaghetti-nz/lamps.npy'); L = np.c_[L[:, 0], L[:, 2], -L[:, 1]]; c = np.floor(L[:, [0, 2]] / 150).astype(int)       # in groups of 150 m
+    L = np.load('C:/Data/spaghetti-nz-2/lamps.npy'); L = np.c_[L[:, 0], L[:, 2], -L[:, 1]]; c = np.floor(L[:, [0, 2]] / 150).astype(int)       # in groups of 150 m
     for i, k in enumerate(np.unique(c, axis=0)):
         P = L[(c == k).all(1)]; a = m.scene_actors.add(); a.name = f'tunnel_lamps_{i}'; a.enabled = True; a.tags.append('InstancedLight'); a.guid = 7400000000000000000 + i; t = a.transform; t.position.x = t.rotation.x = 0.; t.scale.x = t.scale.y = t.scale.z = 1.; b = a.bounds; b.bounds_min.x, b.bounds_min.y, b.bounds_max.x, b.bounds_max.y = P[:, 0].min() - 16, P[:, 2].min() - 16, P[:, 0].max() + 16, P[:, 2].max() + 16; b.active_distance = 420.
         q = a.actor.instanced_light; q.max_distance, q.fade_distance = 380., 60.; l = q.light; l.color.x, l.color.y, l.color.z = LAMP['color']; l.intensity, l.radius, l.specular_scale, l.falloff_exponent = LAMP['intensity'], LAMP['radius'], .4, 1.; q.instance_set.positions[:] = P.ravel().tolist(); q.instance_set.rotations[:] = [0.] * P.size; q.instance_set.scales[:] = [1.] * P.size
