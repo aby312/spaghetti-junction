@@ -163,6 +163,7 @@ def approach(p):
     return out
 
 
+TOPPED = []
 def walls():
     """Retaining walls along the edge of the road, upright, ribs straight, with a coping on top."""
     tot = 0.
@@ -180,7 +181,13 @@ def walls():
             put('retaining', B.reshape(-1, 3), F, np.stack([np.repeat(s[k][:, None] / (9.6 if far_ else 7.), 2, 1), -np.stack([lo - hi, hi - hi], 1) / (hi - lo).max() if far_ else -np.stack([lo, hi], 1) / 7.], -1).reshape(-1, 2), FOLD if far_ else PANEL, 'wall'); q = np.c_[p, hi]
             if inward: sweep('coping', q, [(.22, -.3), (.22, .16), (-.22, .16), (-.22, -.3)], CONC, 'wall')
             tot += s[k[-1]] - s[k[0]]
-    lap(f'{tot / 1e3:.1f} km of retaining wall')
+    up_ = 0.
+    for o in RIMS:                                         # on a wall between two carriageways stands a barrier, or a car from the upper one falls into the lower
+        b = o['between'] & o['wall']; c_ = o['p'] - o['n'] * .2; b &= ~np.any([within(c_, h_, .2, lanes=True, flat=1.3) for h_ in (o['zo'], o['zr'])], 0)
+        if not b.any(): continue
+        i = np.roll(np.arange(len(b)), -int(np.flatnonzero(~b)[0]) if not b.all() else 0)
+        for k in runs(b[i], 3): j = i[k]; q = np.c_[o['p'][j] - o['n'][j] * .2, np.maximum(o['zo'][j], o['zr'][j])]; TOPPED.append(q[:, :2]); rail('barrier', q, (True, True)); up_ += 1.6 * len(j)
+    lap(f'{tot / 1e3:.1f} km of retaining wall, {up_:.0f} m of it between carriageways with a barrier on top')
 
 
 def rail(name, q, ends=(True, True)):
@@ -251,10 +258,19 @@ def decks():
 def holes():
     """Road laid wherever a lane has no surface at all, tested every half metre on the finished faces: the joints of ground, decks and tunnels leave gaps where edges were moved. Not where it would hang over the lane of a road just below."""
     import re; from hits import Hit
-    M = [V[I][:, :3].reshape(-1, 3, 3) for n, V, I, *_ in a.MESH if re.match(r'\d+(ROAD|YARD|GRASS)_', n)]; T = np.concatenate(M).astype(float)[:, :, [0, 2, 1]] * (1, -1, 1); H = Hit(T); tot = 0; places = []; pits = 0
+    M = [V[I][:, :3].reshape(-1, 3, 3) for n, V, I, *_ in a.MESH if re.match(r'\d+(ROAD|YARD|GRASS)_', n)]; T = np.concatenate(M).astype(float)[:, :, [0, 2, 1]] * (1, -1, 1); H = Hit(T); tot = 0; places = []; pits = 0; ramps = 0.
     for r_, r in enumerate(R):
         n = len(r['c']); s = np.arange(0, n - 1 + 1e-6, .25); at = lambda v: np.interp(s, np.arange(n), v); c = np.c_[at(r['c'][:, 0]), at(r['c'][:, 1])]; m = np.c_[at(r['n'][:, 0]), at(r['n'][:, 1])]; h, x, w = at(r['h']), at(r['x']), at(r['w']) / 2 + .02; o = np.arange(-9., 9.01, .3); P = np.concatenate([c[:, None] + m[:, None] * o[:, None], (h[:, None] + x[:, None] * o)[..., None]], 2); inn = np.abs(o) <= w[:, None]; q = P[inn]; no = np.isnan(H(q, -4., 2.)); from scipy.ndimage import median_filter
         eg = np.full(inn.shape, np.nan); eg[inn] = H(q, -1., .6); fl = np.where(np.isfinite(eg), eg, 0.); pit = np.isfinite(eg) & (fl < median_filter(fl, (15, 1), mode='nearest') - .05) & (np.abs(median_filter(fl, (15, 1), mode='nearest')) < .3) & (np.abs(o) < w[:, None] - .9); no |= pit[inn]; pits += int(pit.sum())            # and short dips below what lies before and behind
+        # a step gets a ramp, 1 in 14: the surface is raised to the cone under every higher place of this same road
+        lw = np.interp(s, np.arange(n), seal(r)) / 2; mine = np.isfinite(eg) & (np.abs(eg) < .45) & (np.abs(o) < lw[:, None] + .35); up_ = np.where(mine, eg, -9.); cone = up_.copy()
+        for di in range(-9, 10):
+            for dj in range(-4, 5):
+                q_ = np.roll(up_, (di, dj), (0, 1)); q_[:max(di, 0)] = -9.; q_[len(q_) + min(di, 0):] = -9.; q_[:, :max(dj, 0)] = -9.; q_[:, q_.shape[1] + min(dj, 0):] = -9.; cone = np.maximum(cone, q_ - np.hypot(di * .5, dj * .3) / 14)
+        jump = np.zeros(mine.shape, bool); da = (np.abs(np.diff(up_, axis=0)) > .035) & mine[1:] & mine[:-1]; db = (np.abs(np.diff(up_, axis=1)) > .035) & mine[:, 1:] & mine[:, :-1]; jump[1:] |= da; jump[:-1] |= da; jump[:, 1:] |= db; jump[:, :-1] |= db; near_ = cv2.dilate(jump.astype('u1'), np.ones((19, 15), 'u1')) > 0; raise_ = near_ & mine & (cone > up_ + .006)
+        if raise_.any():
+            g2 = cv2.dilate(raise_.astype('u1'), np.ones((3, 3), 'u1')) & mine.astype('u1'); A2 = P.copy(); A2[..., 2] += np.where(mine, np.maximum(cone, up_) + .003 * raise_ - .006 * ~raise_, 0.); i, j = np.nonzero(g2[:-1, :-1] & g2[1:, :-1] & g2[:-1, 1:] & g2[1:, 1:]); b = i * len(o) + j
+            if len(b): F = np.vstack([np.c_[b, b + 1, b + len(o) + 1], np.c_[b, b + len(o) + 1, b + len(o)]]); u, inv = np.unique(F, return_inverse=True); V = A2.reshape(-1, 3)[u]; put('patch', V, inv.reshape(-1, 3), V[:, :2] / 8, soil('tunnel_road', 'tunnel_road', 'road'), 'road', up=True); ramps += len(b) * .15
         if not no.any(): continue
         low = within(q[no][:, :2], q[no][:, 2] - 2.1, .8, skip=np.full(int(no.sum()), r_), lanes=True, flat=1.9); k = np.zeros(len(q), bool); k[np.flatnonzero(no)[~low]] = True; g_ = np.zeros(inn.shape, 'u1'); g_[inn] = k
         if not g_.any(): continue
@@ -263,7 +279,7 @@ def holes():
         i, j = np.nonzero(g_[:-1, :-1] & g_[1:, :-1] & g_[:-1, 1:] & g_[1:, 1:]); W_ = len(o); b = i * W_ + j; F = np.vstack([np.c_[b, b + 1, b + W_ + 1], np.c_[b, b + W_ + 1, b + W_]])
         if not len(F): continue
         u, inv = np.unique(F, return_inverse=True); V = A.reshape(-1, 3)[u]; put('patch', V, inv.reshape(-1, 3), V[:, :2] / 8, soil('tunnel_road', 'tunnel_road', 'road'), 'road', up=True); tot += len(b) * .15; places.append((r_, V[:, :2].mean(0).round().tolist(), round(len(b) * .15, 1)))
-    print('   points in short dips filled:', pits); print('   holes closed on roads:', len(places), [p for p in sorted(places, key=lambda p: -p[2])[:12]]); lap(f'{tot:.0f} square metres of road laid over holes')
+    print('   points in short dips filled:', pits); print('   holes closed on roads:', len(places), [p for p in sorted(places, key=lambda p: -p[2])[:12]]); lap(f'{tot:.0f} square metres of road laid over holes, {ramps:.0f} over steps')
 
 
 def mend(lines):
@@ -277,7 +293,12 @@ def solid(poles=True):
     import re; from hits import solid_points; F = lambda pat: solid_points(np.concatenate([V[I][:, :3].reshape(-1, 3, 3) for n, V, I, *_ in a.MESH if re.match(pat, n)]).astype(float)[:, :, [0, 2, 1]] * (1, -1, 1)); return np.vstack([F(r'\d+WALL_(?!bank)' if poles else r'\d+WALL_(?!bank|pole|box)'), F(r'\d+WALL_bank') - (0, 0, .4)])
 
 
-JOIN = [((432.8, -441.7), (424.9, -430.1), -1, 0.12), ((-277.1, 93.0), (-282.9, 120.4), -1, 0.7), ((-437.3, 863.3), (-413.5, 817.0), -1, 0.3), ((-214.7, 528.8), (-212.3, 523.3), -1, 0.3), ((-183.6, 433.8), (-182.4, 427.9), 1, 0.3), ((1298.8, -1535.6), (1303.0, -1539.7), 1, 0.3), ((1276.5, -1512.8), (1280.6, -1517.1), 1, 0.05), ((1070.9, 292.3), (1023.8, 249.0), 1, .3), ((820.6, 534.7), (846.5, 497.7), -1, .3), ((1024.2, 248.3), (1002.9, 230.3), 1, .3), ((1302.1, -1538.7), (1307.8, -1544.2), 1, .1), ((1255.3, -1489.7), (1260.7, -1495.6), 1, .3), ((-610.7, 1495.3), (-616.2, 1498.0), -1, .3)]         # from, to (places on a road's middle line, in its direction), side (1 left), metres past the seal: barriers where src/surface.py found a drop of more than 2 m with nothing or too little before it
+def sight():
+    """What could stand in a camera's way: points on walls, posts, boxes and houses, and on trees and shrubs."""
+    import re; P = [V[:, :3].astype(float)[:, [0, 2, 1]] * (1, -1, 1) for n, V, I, *_ in a.MESH if re.match(r'(\d+WALL_|plants|house|box|arrow|board|speed|\d+GRASS_land|\d+YARD_land)', n)]; return cKDTree(np.vstack([solid(), np.vstack(P)]))
+
+
+JOIN = [((432.8, -441.7), (424.9, -430.1), -1, 0.12), ((-277.1, 93.0), (-282.9, 120.4), -1, 0.7), ((-437.3, 863.3), (-413.5, 817.0), -1, 0.3), ((-214.7, 528.8), (-212.3, 523.3), -1, 0.3), ((-183.6, 433.8), (-182.4, 427.9), 1, 0.3), ((1298.8, -1535.6), (1303.0, -1539.7), 1, 0.3), ((1276.5, -1512.8), (1280.6, -1517.1), 1, 0.05), ((1070.9, 292.3), (1023.8, 249.0), 1, 0.3), ((820.6, 534.7), (846.5, 497.7), -1, 0.3), ((1024.2, 248.3), (1002.9, 230.3), 1, 0.3), ((1302.1, -1538.7), (1307.8, -1544.2), 1, 0.1), ((1255.3, -1489.7), (1260.7, -1495.6), 1, 0.3), ((-610.7, 1495.3), (-616.2, 1498.0), -1, 0.3), ((-254.7, 155.3), (-259.4, 139.9), -1, 0.3), ((801.2, 158.3), (809.3, 172.2), -1, 0.3), ((-231.8, -36.4), (-237.7, -21.5), -1, 0.3), ((776.1, -935.7), (782.0, -950.4), 1, 0.3), ((1921.4, -1981.1), (1929.1, -1992.8), 1, 0.05), ((773.4, 107.6), (780.1, 119.8), 1, 0.3), ((766.6, 95.3), (773.4, 107.6), 1, 0.3)]         # from, to (places on a road's middle line, in its direction), side (1 left), metres past the seal: barriers where src/surface.py found a drop of more than 2 m with nothing or too little before it
 def guard():
     """A barrier wherever a car could leave the seal and fall: beside a drop with nothing in the way, where the barriers of ground, decks and tunnels leave a gap between them."""
     import re; from hits import Hit, open_edges, solid_points
@@ -352,6 +373,7 @@ def edges():
         p, z, near = o['p'], o['zr'], o['near']; bad_ = o['cut'] | inlane(p, z); ok = SKIND[near] & (o['off'] < 2.5) & ~bad_
         for d in D: xy = np.round(p - d['o']).astype(int); H, W = d['m'].shape; k = (xy[:, 0] >= 0) & (xy[:, 1] >= 0) & (xy[:, 0] < W) & (xy[:, 1] < H); k[k] &= d['m'][xy[k, 1], xy[k, 0]]; k[k] &= np.abs(deck(d, p[k]) - z[k]) < .9; ok &= ~k
         ok = rims.close(ok, 6, 6); ok &= ~within(p + o['n'] * .3, z, .1, lanes=True, flat=1.3)
+        if TOPPED: ok &= cKDTree(np.vstack(TOPPED)).query(p)[0] > 2.3          # there is one on the wall already
         if o['area'] < 45 or not ok.any(): continue                     # a scrap between two ramps
         z = G1(z, 1.5, mode='wrap')
         if ok.all(): i = np.r_[np.arange(len(p)), 0]; rail('barrier', np.c_[p[i], z[i]], (False, False)); tot += 1.6 * len(p); continue

@@ -96,6 +96,15 @@ def apart(R, N, need=1.5, most=1.7):
     say(f'roads moved apart: {(np.abs(move) > .1).sum() * STEP / 1e3:.1f} km of road by more than 10 cm, most {np.abs(move).max():.2f} m')
 
 
+def centre(R, N):
+    """On the Harbour Bridge the four middle lanes lie exactly between the trusses; the paint in the photo, half hidden by the steel, led them up to 50 cm astray."""
+    import bridge as B
+    for r in R:
+        e = r['c'] - B.O; s = e @ B.U; mid = -1.5 - (s - 100) * .0218 + (B.WEST + B.EAST) / 2 - .0022 * (s - 700); off = mid - e @ B.W; on = (s > 560) & (s < 1040) & (np.abs(off) < 2.)
+        if on.sum() < 50: continue
+        f = np.clip(np.minimum(s - 540, 1060 - s) / 70, 0, 1) * (np.abs(off) < 2.5); f = f * f * (3 - 2 * f); r['c'] = r['c'] + B.W * (off * f)[:, None]; say(f'bridge: middle lanes moved by up to {np.abs(off * f).max():.2f} m')
+
+
 def tidy(D, G, road, R):
     """Footbridges whose handrails or roof came out as a second deck lose it; bridges that no road of ours uses are carried on to the bank, where the laser's label stops short of it."""
     lanes = [q for r in R for q in parts(r, np.ones(len(r['h']), bool), .6)]; LI, LH = np.concatenate([q[0] for q in lanes]), np.concatenate([q[1] for q in lanes]); pad = 12; keep = []; gone = far = 0
@@ -118,7 +127,7 @@ def tidy(D, G, road, R):
 
 def main():
     R = pickle.load(open(DATA / 'roads.pkl', 'rb')); N = pickle.load(open(DATA / 'net.pkl', 'rb')); G0 = dem(); P = np.load(DATA / 'points.npz'); say('read')
-    apart(R, N)
+    apart(R, N); centre(R, N)
     for (px, py), pr in FOLLOW:                     # streets whose own heights disagree where they meet: there they take the surveyed ground's
         gs = gaussian_filter(G0, 2.)
         for r in R: d = np.hypot(*(r['c'] - (px, py)).T); f = np.clip((pr + 10 - d) / 10, 0, 1); f = f * f * (3 - 2 * f); near = np.abs(look(gs, r['c']) - r['h']) < 2; f *= near; q = [look(gs, r['c'] + r['n'] * s * 3.) for s in (-1, 1)]; r['h'] = r['h'] * (1 - f) + look(gs, r['c']) * f; r['x'] = r['x'] * (1 - f) + np.clip((q[1] - q[0]) / 6, -.07, .07) * f

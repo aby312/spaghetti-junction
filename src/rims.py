@@ -83,7 +83,13 @@ def make():
     for o in O:
         d, j = t.query(o['p'] - o['n'] * 1.5, 12, distance_upper_bound=3.2); ok = np.isfinite(d); j = np.where(ok, j, 0); e = P[j] - o['p'][:, None]; ok &= ((e * -o['n'][:, None]).sum(2) > .1) & ((NN[j] * o['n'][:, None]).sum(2) < -.5); dd = np.where(ok, np.hypot(e[..., 0], e[..., 1]), 99.); k = dd.argmin(1); has = ok.any(1); z2 = ZR[j[np.arange(len(k)), k]]; dz = np.where(has, z2 - o['zr'], 0.)
         up = close(has & (dz > .35), 3, 3) & ~o['cut']; dn = has & (dz < .1); o['wall'] = (o['wall'] & ~dn & ~has) | up; o['reach'] = np.where(has, 0., o['reach']); o['zo'] = np.where(up, np.where(has & (dz > 0), z2, o['zr'] + .35), np.where(has, o['zr'], o['zo']))
-    return O, ins
+    # that wall stands in the middle of the gap, not on the low road's edge: the line, rounded off, ran up to 50 cm inside the lane
+    Q = np.vstack([o['p'] for o in O]); move = 0.
+    for o in O:
+        o['between'] = np.zeros(len(o['p']), bool)
+        if not o['wall'].any(): continue
+        e = Q[t.query(o['p'] - o['n'] * 1.5, 12, distance_upper_bound=3.2)[1].clip(0, len(Q) - 1)] - o['p'][:, None]; nn = NN[t.query(o['p'] - o['n'] * 1.5, 12, distance_upper_bound=3.2)[1].clip(0, len(Q) - 1)]; a = (e * -o['n'][:, None]).sum(2); a = np.where((a > .1) & ((nn * o['n'][:, None]).sum(2) < -.5) & (np.hypot(e[..., 0], e[..., 1]) < 3.4), a, 99.).min(1); k = o['wall'] & (a < 3.4); o['between'] = close(k, 4, 4); m = np.where(k, (a / 2 - .15).clip(0, 1.3), 0.); w = G1(k.astype(float), 2., mode='wrap'); m = np.where(w > .05, G1(m, 2., mode='wrap'), 0.); o['p'] = o['p'] - o['n'] * m[:, None]; move = max(move, float(m.max()))
+    print(f'   walls between carriageways moved to the middle of their gap, by up to {move:.2f} m'); return O, inside_map([o['p'] for o in O])
 
 
 def land_height(O, ins):
