@@ -10,7 +10,7 @@ def evo(d):
     from kspkg import message; import pathlib
     def load(p,k): m=message(k)(); m.ParseFromString(p.read_bytes()); return m
     out={0:[],1:[]}
-    for o in load(d/'containers/layout_freeroam.scene','SceneData').scene_actors:             # the same solid pieces stand in the other layout
+    for o in [*load(d/f'{d.name}.scene','SceneData').scene_actors,*load(d/'containers/layout_freeroam.scene','SceneData').scene_actors]:             # once for all layouts (src/share.py), or in older builds in every layout
         if not (o.actor.HasField('static_mesh') and o.actor.static_mesh.surface_id): continue
         m=o.actor.static_mesh; l=load(d/pathlib.PureWindowsPath(m.mesh_path).relative_to(f'content/tracks/{d.name}'),'MeshData').lods[0]; q=o.transform; assert max(map(abs,(q.position.x,q.position.y,q.position.z,q.rotation.x,q.rotation.y,q.rotation.z)))<1e-6,o.name; T=np.array(l.positions,'f8').reshape(-1,3)[np.array(l.indices)].reshape(-1,3,3); out[m.surface_id=='WALL'].append(T[:,:,[0,2,1]]*(1,-1,1))
     print('EVO surface:',len(out[0]),'ground pieces,',len(out[1]),'walls'); return np.concatenate(out[0]),np.concatenate(out[1])
