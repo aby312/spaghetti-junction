@@ -7,17 +7,18 @@ sys.path.insert(0, 'C:/Projects/scenic-ohakune/src'); os.environ.setdefault('TRA
 ID = 'spaghetti_nz'; T = Path(os.environ.get('FROM', 'C:/Data/spaghetti-nz-2/final')) / ID; OUT = Path(os.environ.get('RELEASE', 'C:/Data/spaghetti-nz-2/release')); LIVE = Path.home() / f'Saved Games/ACE/mods/content/tracks/{ID}'; NAME = 'SpaghettiJunctionNZ_EVO.zip'
 READ = """SPAGHETTI JUNCTION NZ (alpha) for Assetto Corsa EVO
 
-Auckland's Spaghetti Junction: 46 km of motorway, ramps and city streets, all driveable. It's an early version and rougher than my other tracks.
+Auckland's Spaghetti Junction, the Harbour Bridge and the streets round the universities: 72 km, all driveable. It's an early version and rougher than my other tracks.
 
 INSTALL
 Close the game and drop the zip on ACECM 2.2.3 or newer. Don't unzip it. If a game update removes the track, do it again.
 
 LAYOUTS
 Freeroam: drive anywhere.
+Ramps: a 6 km lap on real off and on ramps.
 Grafton Drift: a 1 km drift loop.
 
 KNOWN PROBLEMS
-Some walls stand slightly inside a lane. There are small bumps. AI cars can't pit on Freeroam.
+There are small bumps, mostly at lane edges. AI cars can't pit on Freeroam or Ramps.
 
 It's a game track, not a map.
 """
