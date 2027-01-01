@@ -91,7 +91,7 @@ def painted():
 def green():
     """Grass, scrub and bare earth by the colour of the aerial photo, on the 1 m lattice; everything else is hard ground and grips like it."""
     f = DATA / 'green.npy'
-    if not f.exists():
+    if not f.exists() or np.load(f, mmap_mode='r').shape != (NY, NX):
         from world import photo; im = photo(X0 - .5, Y0 - .5, X0 + NX - .5, Y0 + NY - .5, 1.)[::-1].astype('f4'); im = cv2.GaussianBlur(im, (0, 0), 1.5); r, g_, b = np.moveaxis(im, 2, 0); l = im.mean(2) + 1; m = ((g_ - (r + b) / 2) / l > .035) | ((r - b) / l > .16) | (l < 3); np.save(f, cv2.medianBlur(m.astype('u1'), 5) > 0)
     return np.load(f)
 
@@ -137,7 +137,7 @@ def land():
     for x0, y1, f, r in jobs:
         n = f'g_{x0}_{y1}'.replace('-', 'm'); want(n, (x0, y1, T_, T_, r, None, None))
         for kind, m in (('road', isroad[f]), ('yard', ~isroad[f] & ~soft_[f] & ~wet_[f]), ('grass', ~isroad[f] & soft_[f] & ~wet_[f]), ('sea', wet_[f])):
-            if m.any() and kind == 'sea': q, inv = np.unique(T[f[m]], return_inverse=True); put('sea', V[q], inv.reshape(-1, 3), V[q, :2] / 60, WATER, 'grass', up=True); continue
+            if m.any() and kind == 'sea': q, inv = np.unique(T[f[m]], return_inverse=True); put('sea', V[q], inv.reshape(-1, 3), V[q, :2] / 90, WATER, 'grass', up=True); continue
             if m.any(): q, inv = np.unique(T[f[m]], return_inverse=True); put('land', V[q], inv.reshape(-1, 3), np.c_[(V[q, 0] - x0) / T_, (y1 - V[q, 1]) / T_], soil(n, n, kind), kind, up=True, N=VN[q])
     lap(f'ground in {len(jobs)} tiles')
 
@@ -277,7 +277,7 @@ def solid(poles=True):
     import re; from hits import solid_points; F = lambda pat: solid_points(np.concatenate([V[I][:, :3].reshape(-1, 3, 3) for n, V, I, *_ in a.MESH if re.match(pat, n)]).astype(float)[:, :, [0, 2, 1]] * (1, -1, 1)); return np.vstack([F(r'\d+WALL_(?!bank)' if poles else r'\d+WALL_(?!bank|pole|box)'), F(r'\d+WALL_bank') - (0, 0, .4)])
 
 
-JOIN = [((432.8, -441.7), (424.9, -430.1), -1, 0.12), ((-277.1, 93.0), (-282.9, 120.4), -1, 0.7), ((-437.3, 863.3), (-413.5, 817.0), -1, 0.3), ((-214.7, 528.8), (-212.3, 523.3), -1, 0.3), ((-183.6, 433.8), (-182.4, 427.9), 1, 0.3), ((1298.8, -1535.6), (1303.0, -1539.7), 1, 0.3), ((1276.5, -1512.8), (1280.6, -1517.1), 1, 0.05)]         # from, to (places on a road's middle line, in its direction), side (1 left), metres past the seal: barriers where src/surface.py found a drop of more than 2 m with nothing or too little before it
+JOIN = [((432.8, -441.7), (424.9, -430.1), -1, 0.12), ((-277.1, 93.0), (-282.9, 120.4), -1, 0.7), ((-437.3, 863.3), (-413.5, 817.0), -1, 0.3), ((-214.7, 528.8), (-212.3, 523.3), -1, 0.3), ((-183.6, 433.8), (-182.4, 427.9), 1, 0.3), ((1298.8, -1535.6), (1303.0, -1539.7), 1, 0.3), ((1276.5, -1512.8), (1280.6, -1517.1), 1, 0.05), ((1070.9, 292.3), (1023.8, 249.0), 1, .3), ((820.6, 534.7), (846.5, 497.7), -1, .3), ((1024.2, 248.3), (1002.9, 230.3), 1, .3), ((1302.1, -1538.7), (1307.8, -1544.2), 1, .1), ((1255.3, -1489.7), (1260.7, -1495.6), 1, .3), ((-610.7, 1495.3), (-616.2, 1498.0), -1, .3)]         # from, to (places on a road's middle line, in its direction), side (1 left), metres past the seal: barriers where src/surface.py found a drop of more than 2 m with nothing or too little before it
 def guard():
     """A barrier wherever a car could leave the seal and fall: beside a drop with nothing in the way, where the barriers of ground, decks and tunnels leave a gap between them."""
     import re; from hits import Hit, open_edges, solid_points
@@ -303,7 +303,7 @@ def piers(d, own):
         for j in i[8::15]:
             for s in ((-.28, .28) if SW[j] > 11 else (0.,)):
                 p = SC[j] + SN[j] * s * SW[j]; z = SH[j] + SX[j] * s * SW[j]; b = ground(p[None])[0]
-                if z - b < 3.5: continue
+                if z - b < 3.5 or b < -.9: continue                # none in the harbour: the bridge's own are in bridge.py
                 near = TREE.query_ball_point(p, 14.); e = p - SC[near]; clash = any((abs(v) < SW[q] / 2 + 1.1) and abs(u) < 2 and SH[q] < z - 2 for q, u, v in zip(near, (e * ST[near]).sum(1), (e * SN[near]).sum(1)))
                 if clash: continue
                 w = np.linspace(0, 2 * np.pi, 13); c = np.c_[np.cos(w), np.sin(w)] * .65; A = np.stack([np.c_[p + c, np.full(13, b - .5)], np.c_[p + c, np.full(13, z - 1.3)]], 1); put('pier', A.reshape(-1, 3), rows(A), np.stack([np.repeat(w[:, None] / 2, 2, 1), np.repeat([[0, (z - b) / 4]], 13, 0)], -1).reshape(-1, 2), CONC2, 'wall')
@@ -557,12 +557,7 @@ def town():
         if 'triangles' not in t: continue
         c = tuple(np.floor(p.mean(0) / 250).astype(int)); B.setdefault((c, F[k]), []).append((A, f, u)); v = t['vertices']; B.setdefault((c, ROOF[int(rng.integers(0, 3))]), []).append((np.c_[v, np.full(len(v), h)], t['triangles'], v / 6)); n += 1
     for (c, m), L in B.items(): b = np.cumsum([0] + [len(x[0]) for x in L]); put('house', np.vstack([x[0] for x in L]), np.vstack([x[1] + o for x, o in zip(L, b)]), np.vstack([x[2] for x in L]), m, up=m in ROOF)
-    lap(f'{n} buildings'); tower(); trees(Z['trees'])
-
-
-def tower():
-    """Sky Tower, 328 m, by its published height; the shape by eye."""
-    from pyproj import Transformer; from world import DATA as _; x, y = Transformer.from_crs(4326, 2193, always_xy=True).transform(174.76219, -36.84846); p = np.array([x - 1756800., y - 5919400.]); b = ground(p[None])[0]; S = [(0, 6), (170, 6), (182, 13), (186, 14.5), (194, 14.5), (197, 11), (204, 10), (220, 8), (224, 4.5), (232, 4), (236, 2.2), (270, 1.6), (272, .9), (328, .35)]; w = np.linspace(0, 2 * np.pi, 25); A = np.stack([np.c_[p + np.c_[np.cos(w), np.sin(w)] * r, np.full(25, b + h)] for h, r in S], 1); put('skytower', A.reshape(-1, 3), rows(A)[:, ::1], np.zeros((A.shape[0] * A.shape[1], 2)), CONC3)
+    lap(f'{n} buildings'); (__import__("skytower").build(sys.modules[__name__])); trees(Z['trees'])
 
 
 def trees(P):
@@ -586,6 +581,13 @@ def trees(P):
     lap(f'{len(P)} trees')
 
 
+def waves():
+    """Small waves, a picture that fits on to itself."""
+    n = 1024; y, x = np.mgrid[0:n, 0:n] / n * 2 * np.pi; r = np.random.default_rng(8); h = np.zeros((n, n), 'f4')
+    for _ in range(90): k = 5 * 2 ** r.uniform(0, 3.6); t = r.normal(.6, .7); i, j = round(k * np.cos(t)), round(k * np.sin(t)); h += np.sin(i * x + j * y + r.uniform(0, 6.3)).astype('f4') / k ** .55
+    h /= h.std(); return (np.array((30, 88, 92)) + (h * 5. + np.clip(h - 1.4, 0, 2) * 9)[..., None] * np.array((.8, 1., 1.))).clip(0, 255).astype('u1')
+
+
 def pits():
     """Original game only: the ground under the pit boxes and the lane beside them as a surface of its own, PITS, or its drivers steer from the box straight for the driving line. Stops well before both ends of the lane."""
     import re, routes; from shapely.geometry import LineString, Polygon; from matplotlib.path import Path as P_
@@ -599,7 +601,7 @@ def pits():
 
 
 if __name__ == '__main__':
-    import shutil; [shutil.rmtree(OUTD / q, ignore_errors=True) for q in ('ai', 'data', 'ui', 'freeroam', 'grafton', 'ramps')]; [(OUTD / q).unlink(missing_ok=True) for q in ('models.ini', 'map.png')]; OUTD.mkdir(parents=True, exist_ok=True); CONC = a.plain('concrete', a.tex('concrete', aged((140, 137, 129), 3)), .9); PANEL = a.plain('panel', a.tex('panel', aged((134, 132, 126), 5, .15, 4)), .9); FOLD = a.plain('folded', a.tex('folded', folded()), .9); CONC2 = colour('concrete_dark', (128, 125, 118)); CONC3 = colour('concrete_pale', (196, 194, 188)); CREAM = colour('cream', (206, 192, 156)); RIBBED = a.plain('ribbed', a.tex('ribbed', ribbed()), .9); LIGHT = colour('lightstrip', (255, 236, 190), glow=3.); DARK = colour('dark', (40, 40, 40)); STEEL = colour('steel', (150, 153, 155), .6); [twin(m) for m in (CONC, CONC2, CREAM, RIBBED, PANEL, FOLD)]; WATER = colour('water', (46, 74, 78), .12, 10); WHITE = colour('white_paint', (226, 226, 220), .8, 4); ROOF = [colour('roof_a', (118, 118, 116)), colour('roof_b', (150, 150, 148)), colour('roof_c', (104, 84, 76))]
+    import shutil; [shutil.rmtree(OUTD / q, ignore_errors=True) for q in ('ai', 'data', 'ui', 'freeroam', 'grafton', 'ramps')]; [(OUTD / q).unlink(missing_ok=True) for q in ('models.ini', 'map.png')]; OUTD.mkdir(parents=True, exist_ok=True); CONC = a.plain('concrete', a.tex('concrete', aged((140, 137, 129), 3)), .9); PANEL = a.plain('panel', a.tex('panel', aged((134, 132, 126), 5, .15, 4)), .9); FOLD = a.plain('folded', a.tex('folded', folded()), .9); CONC2 = colour('concrete_dark', (128, 125, 118)); CONC3 = colour('concrete_pale', (196, 194, 188)); CREAM = colour('cream', (206, 192, 156)); RIBBED = a.plain('ribbed', a.tex('ribbed', ribbed()), .9); LIGHT = colour('lightstrip', (255, 236, 190), glow=3.); DARK = colour('dark', (40, 40, 40)); STEEL = colour('steel', (150, 153, 155), .6); [twin(m) for m in (CONC, CONC2, CREAM, RIBBED, PANEL, FOLD)]; WATER = a.plain('water', a.tex('water', waves()), .08); WHITE = colour('white_paint', (226, 226, 220), .8, 4); ROOF = [colour('roof_a', (118, 118, 116)), colour('roof_b', (150, 150, 148)), colour('roof_c', (104, 84, 76))]
     land(); walls(); decks(); covered(); holes(); edges(); guard(); lines(); lamps(); gantries(); overhead(); bends(); town(); import bridge; bridge.build(sys.modules[__name__])
     np.save(DATA / 'lamps.npy', np.array(LAMPS)); painted(); import routes; E = routes.make(sys.modules[__name__]); os.environ.get('ORIGINAL') and pits(); lap('routes')
     with ThreadPoolExecutor(6) as ex: [None for _ in ex.map(lambda n: len(a.packed(n)), list(a.TEX))]

@@ -52,17 +52,17 @@ def ease(p, z, x, half, S):
 
 
 def mend(p, z, x, half, S, taken):
-    """What a car would run into along the line's edges: gaps in the walls (up to 40 m), and places where a wall steps in. Gives lines for barriers: straight across a gap, slanting 1 in 12 up to a step. taken(p, z): inside a lane of another road."""
+    """What a car would run into along the line's edges: gaps in the walls (up to 40 m), and places where a wall steps in. Gives lines for barriers: straight across a gap, slanting 1 in 12 up to a step. taken(p, z): inside a lane of another road; own=True: of any road, or a barrier would cut the inside of a corner."""
     ds = np.hypot(*(p - np.roll(p, 1, 0)).T).mean(); n = len(p); _, N = frame(p); half = widths(half, ds); out = []
     for sd, a in zip((1, -1), room(p, z, x, S)):
-        a = np.minimum(a, 30.); shut = a < half + 1.7; i0 = int(np.flatnonzero(shut)[0]); at = lambda i: i % n; free = lambda i, o: not taken(p[i] + N[i] * (sd * (o + .1))[:, None], z[i] + x[i] * sd * o).any(); pt = lambda i, o: np.c_[p[i] + N[i] * (sd * (o + .3))[:, None], z[i] + x[i] * sd * (o + .3)]; j = i0
+        a = np.minimum(a, 30.); shut = a < half + 1.7; i0 = int(np.flatnonzero(shut)[0]); at = lambda i: i % n; free = lambda i, o, **k: not taken(p[i] + N[i] * (sd * (o + .1))[:, None], z[i] + x[i] * sd * o, **k).any(); pt = lambda i, o: np.c_[p[i] + N[i] * (sd * (o + .3))[:, None], z[i] + x[i] * sd * (o + .3)]; j = i0
         while j < i0 + n:
             if shut[at(j)]: j += 1; continue
             k = j
             while not shut[at(k)]: k += 1
             if (k - j + 1) * ds <= 40. and np.median((a - half)[at(np.arange(j, k))]) > 4.:
                 i = at(np.arange(j - 1, k + 1)); o = np.linspace(a[i[0]], a[i[-1]], len(i))
-                if free(i, o): out.append((pt(i, o), 'gap', sd, j * ds)); a[i] = np.minimum(a[i], o); shut[i] = True
+                if free(i, o) and free(i, o, own=True): out.append((pt(i, o), 'gap', sd, j * ds)); a[i] = np.minimum(a[i], o); shut[i] = True
             j = k
         for j in range(n):
             w = at(np.arange(j - 3, j))
@@ -71,5 +71,5 @@ def mend(p, z, x, half, S, taken):
                 while g > 0 and a[k[g]] - a[j] < .3: g = next((v for v in go[::-1] if v < g), 0)
                 if g == 0 and o[0] < a[k[0]] - .02: continue        # no wall outside to start from
                 i, q = k[g:], o[g:]
-                if len(i) > 2 and free(i, q): out.append((pt(i, q), 'step', sd, j * ds)); a[i] = np.minimum(a[i], q)
+                if len(i) > 2 and free(i, q) and free(i, q, own=True): out.append((pt(i, q), 'step', sd, j * ds)); a[i] = np.minimum(a[i], q)
     return out

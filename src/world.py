@@ -7,7 +7,7 @@ from paths import DATA
 from layers import X0, Y0, NX, NY, PADS, PITS, LOT, SEA, where
 from roads import LANE, STEP, STREET
 from points import photo
-R = pickle.load(open(DATA / 'roads2.pkl', 'rb')); N = pickle.load(open(DATA / 'net.pkl', 'rb')); D = pickle.load(open(DATA / 'decks.pkl', 'rb')); _z = np.load(DATA / 'layers.npz'); G, ROAD, UNDER, G0 = (_z[k] for k in ('G', 'road', 'under', 'G0'))
+R = pickle.load(open(DATA / 'roads2.pkl', 'rb')); N = pickle.load(open(DATA / 'net.pkl', 'rb')); D = [d for d in pickle.load(open(DATA / 'decks.pkl', 'rb')) if d['m'].any()]; _z = np.load(DATA / 'layers.npz'); G, ROAD, UNDER, G0 = (_z[k] for k in ('G', 'road', 'under', 'G0'))
 BIG = ('motorway', 'motorway_link')
 cat = lambda f: np.concatenate([f(r) for r in R])
 SC, SH, SX, SW, ST, SN, SL = (cat(lambda r, k=k: r[k]) for k in ('c', 'h', 'x', 'w', 't', 'n', 'lev')); SR = np.concatenate([[i] * len(r['c']) for i, r in enumerate(R)]); SG = cat(lambda r: np.gradient(r['h'], STEP)); SI = cat(lambda r: np.arange(len(r['c']))); SLAN = cat(lambda r: np.array([N[o]['lanes'] for o in r['own']])); SKIND = cat(lambda r: np.array([N[o]['kind'] in BIG for o in r['own']])); TREE = cKDTree(SC)

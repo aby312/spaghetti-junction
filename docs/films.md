@@ -26,3 +26,17 @@ Watched in the browser, only to look: nothing is downloaded or cut, and no pictu
 - **Banks:** dense dark shrubs and flax, 1 to 4 m, right up to the barrier. Hardly any open grass.
 
 **Google Earth and Street View are not a source.** Google's Geo Guidelines (read 30 Dec 2026) rule out rebuilding 3D models from Earth and tracing from Street View. The 2024 laser survey and aerial photo are used instead.
+
+## Harbour Bridge and Sky Tower
+Looked at on 1 January 2027 for shapes and colours; nothing of them is in the track. Sizes come from the laser survey.
+
+- [Auckland Harbour Bridge Deck](https://commons.wikimedia.org/wiki/File:Auckland_Harbour_Bridge_Deck.jpg), Public domain
+- [Auckland Harbour Bridge from NW](https://commons.wikimedia.org/wiki/File:Auckland_Harbour_Bridge_from_NW.jpg), CC BY 4.0
+- [Above Auckland Harbour Bridge looking SW](https://commons.wikimedia.org/wiki/File:Above_Auckland_Harbour_Bridge_looking_SW.jpg), CC BY 4.0
+- [Above Auckland Harbour Bridge looking SW (closer)](https://commons.wikimedia.org/wiki/File:Above_Auckland_Harbour_Bridge_looking_SW_(closer).jpg), CC BY 4.0
+- [Sky Tower Auckland 03](https://commons.wikimedia.org/wiki/File:Sky_Tower_Auckland_03.jpg), CC BY-SA 4.0
+- [Sky Tower from Mayoral Drive](https://commons.wikimedia.org/wiki/File:Sky_Tower_from_Mayoral_Drive.jpg), CC BY-SA 4.0
+- [Sky Tower](https://commons.wikimedia.org/wiki/File:Sky_Tower.jpg), CC BY 2.0
+- [Auckland Sky Tower closeup](https://commons.wikimedia.org/wiki/File:Auckland_Sky_Tower_closeup.jpg), CC BY-SA 4.0
+- [01 Auckland New Zealand-1000138](https://commons.wikimedia.org/wiki/File:01_Auckland_New_Zealand-1000138.jpg), CC BY-SA 3.0 nz
+- [Crossing the bridge north to south, February 2026](https://www.youtube.com/watch?v=U0OuwNE6fEs), a film from the driver's seat: arch ends, lamps, signals

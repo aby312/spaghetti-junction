@@ -8,14 +8,14 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 from paths import DATA, OUT, OX, OY
 from roads import STEP
-X0, Y0, X1, Y1 = -2600, -2500, 2500, 6000; NX, NY = X1 - X0 + 1, Y1 - Y0 + 1                # nodes at whole metres, row 0 in the south
+X0, Y0, X1, Y1 = -2600, -2500, 2500, 6250; NX, NY = X1 - X0 + 1, Y1 - Y0 + 1                # nodes at whole metres, row 0 in the south
 SEA = -1.14                                      # the harbour's level in LINZ's heights, everywhere the same
 CLEAR, COVER, HEAD, LAP = 1.3, 2.2, 6.2, 4      # a deck stands this clear; a covered road lies this deep; a tunnel's floor under the land above; metres a deck reaches over the ground at its ends
 t0 = time.time(); say = lambda *a: print(f'{time.time() - t0:4.0f} s', *a, flush=True)
 
 
-PADS = [((1343., 628.), 15.5), ((1059., 462.5), 8.5)]  # paved ground wider than the roads through it, for the drift loop: Stanley Street at Alten Road (the hairpin), and the inside of the corner from Grafton Road into the Port ramp (made up)
-NUDGE = [((-682.3, 1627.3), (-619.1, 1578.4), .9)]                      # from, to (places on a road), metres to the left: beside a bridge whose edge wall needs the room
+PADS = [((1343., 628.), 15.5), ((1059., 462.5), 8.5), ((925., 357.), 8.)]  # paved ground wider than the roads through it, for the drift loop: Stanley Street at Alten Road (the hairpin), and the inside of the corner from Grafton Road into the Port ramp (made up); the corner off the Wellesley Street ramp
+NUDGE = [((-682.3, 1627.3), (-619.1, 1578.4), .9), ((-967.8, 1735.3), (-1025.3, 1752.6), 1.0), ((-1499.9, 2254.8), (-1516.1, 2361.5), 0.6)]                      # from, to (places on a road), metres to the left: beside a bridge whose edge wall needs the room
 ARCH = (-1049., 3242.), 215.                      # middle of the Harbour Bridge's arch, and how far its steel reaches: src/bridge.py builds it
 FOLLOW = [((1309., 655.), 14.)]                  # Alten Road, where its two one-way halves part
 LOT = lambda u, v: (1108. + .7071 * u - .7071 * v, 394. + .7071 * u + .7071 * v)      # the car park between Stanley Street and the motorway: metres along it (north-east), and towards the motorway
