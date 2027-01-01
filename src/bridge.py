@@ -97,7 +97,7 @@ def signals(B):
         for o in (e0, e1): B.box(w_at(s, o, z - .5), w_at(s, o, z + 7.7), .42, S, 'wall')
         for o, north in ((12.6, 1), (8.4, 1), (2.6, 1), (-.9, 1), (-4.7, 0), (-8.1, 0), (-13., 0), (-17., 0)):
             if s > 600 and EAST < o < WEST: continue
-            B.box(w_at(s, o, z + 5.0), w_at(s, o, z + 6.3), 1.3, B.DARK)
+            B.box(w_at(s, o - .66, z + 5.65), w_at(s, o + .66, z + 5.65), 1.3, B.DARK)
             for face, d in ((1, -.76), (0, .76)):    # 1: seen by those who drive north
                 e = -1 if face else 1; P = [w_at(s + d, o - e * .55, z + 5.1), w_at(s + d, o + e * .55, z + 5.1), w_at(s + d, o + e * .55, z + 6.2), w_at(s + d, o - e * .55, z + 6.2)]; F = np.array([[0, 1, 2], [0, 2, 3]]); nn = np.cross(P[1] - P[0], P[2] - P[0])[:2] @ U; F = F if (nn < 0) == bool(face) else F[:, ::-1]; B.put('signal', np.array(P), F, [[0, 1], [1, 1], [1, 0], [0, 0]], mats[0 if north == face else 1])
 

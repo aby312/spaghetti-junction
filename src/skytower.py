@@ -17,6 +17,15 @@ def pictures():
 
 
 def build(B):
+    """All parts of one material as one body: small ones would vanish first when seen from the bridge, three kilometres off."""
+    one, L = B.put, {}; B.put = lambda name, V, T, U, mat, *_, **k: L.setdefault(mat, []).append((np.asarray(V, float), np.asarray(T), np.asarray(U, float)))
+    try: parts(B)
+    finally: B.put = one
+    for mat, q in L.items(): at = np.cumsum([0] + [len(v) for v, _, _ in q]); B.put('skytower', np.vstack([v for v, _, _ in q]), np.vstack([t + o for (_, t, _), o in zip(q, at)]), np.vstack([u for _, _, u in q]), mat)
+    B.lap('Sky Tower: 355 m above the sea')
+
+
+def parts(B):
     P = pictures(); M = {k: B.a.plain('tower_' + k, B.a.tex('tower_' + k, P[k]), q) for k, q in dict(s=.9, c=.35, b=.25, g=.1, f=.2).items()}; M['w'] = M['m'] = H = B.colour('tower_white', (222, 225, 225), .5, 3); w = np.linspace(0, 2 * np.pi, SEG + 1); cs = np.c_[np.cos(w), np.sin(w)]; ring = lambda z, r: np.c_[C + cs * r, np.full(SEG + 1, z)]
     def put(A, mat, u=5., v=1.): F = B.rows(A); V = A.reshape(-1, 3); m = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]); out = (m * (V[F].mean(1) - [*C, 0]))[:, :2].sum(); B.put('skytower', V, F if out > 0 else F[:, ::-1], np.stack([np.repeat(w[:, None] / (2 * np.pi) * u, 2, 1), np.repeat([[v, 0.]], SEG + 1, 0)], -1).reshape(-1, 2), mat)
     def flat(z, r0, r1, up): A = np.stack([ring(z, r0), ring(z, r1)], 1); F = B.rows(A); V = A.reshape(-1, 3); n = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])[:, 2].sum(); B.put('skytower', V, F if (n > 0) == up else F[:, ::-1], np.zeros((len(V), 2)), H)
@@ -34,7 +43,6 @@ def build(B):
         for z in np.arange(93, 179, 4.4): B.box(p(t, 5.9, z), p(t, 5.9, z + 2.9), .1, B.DARK); n = np.array([-np.sin(t), np.cos(t)]) * .85; V = np.array([np.r_[C + E(t) * 6.03 + n * q, h] for q, h in ((-1, z), (1, z), (1, z + 3.), (-1, z + 3.))]); F = np.array([[0, 1, 2], [0, 2, 3]]); nn = np.cross(V[1] - V[0], V[2] - V[0]); B.put('skytower', V, F if nn[:2] @ E(t) > 0 else F[:, ::-1], [[0, .9], [.12, .9], [.12, .1], [0, .1]], M['b'])
     for z, r, l in [(z, 2.15, .8) for z in np.arange(271, 298, 2.2)] + [(z, 1.3, .8) for z in np.arange(307, 317, 2.)] + [(z, .5, .7) for z in np.arange(335, 347, 1.6)]:           # aerials up the mast
         for t in (.3, 1.87, 3.44, 5.01): B.box(p(t, r - .1, z), p(t, r + l, z), .09, B.STEEL); B.box(p(t, r + l, z - .8), p(t, r + l, z + .8), .08, B.STEEL)
-    B.lap('Sky Tower: 355 m above the sea')
 
 
 def pipe(B, a, b, r, mat, n=16):
