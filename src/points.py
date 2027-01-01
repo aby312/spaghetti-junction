@@ -12,9 +12,24 @@ def dense(p, step=2.):
     s = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]; q = np.linspace(0, s[-1], max(int(s[-1] / step), 1) + 1); return np.c_[np.interp(q, s, p[:, 0]), np.interp(q, s, p[:, 1])]
 
 
+def bridges(far=90., least=12.):
+    """Every bridge for cars, trains or walkers that comes within `far` metres of a driven road, whole, as points: with only the 40 m round the roads Grafton Bridge ended in the air."""
+    import json; from pyproj import Transformer; T = Transformer.from_crs(4326, 2193, always_xy=True); N = cKDTree(np.vstack([dense(w['p'], 5.) for w in pickle.load(open(DATA / 'net.pkl', 'rb'))])); out = []
+    for w in json.load(open(DATA / 'osm/roads.json', encoding='utf8'))['elements']:
+        t = w.get('tags', {})
+        if w['type'] != 'way' or t.get('bridge', 'no') == 'no' or not (t.get('highway') or t.get('railway')): continue
+        x, y = T.transform([q['lon'] for q in w['geometry']], [q['lat'] for q in w['geometry']]); p = dense(np.c_[np.array(x) - OX, np.array(y) - OY], 3.)
+        if 3. * len(p) >= least and N.query(p)[0].min() < far: out.append(p)
+    return np.vstack(out)
+
+
 def one(f):
     t = cKDTree(np.vstack([dense(w['p'], 5.) for w in pickle.load(open(DATA / 'net.pkl', 'rb'))])); l = laspy.read(f); k = np.asarray(l.classification); m = (k == 2) | (k == 17); p = np.c_[np.asarray(l.x)[m] - OX, np.asarray(l.y)[m] - OY]
-    n = t.query(p, distance_upper_bound=NEAR)[0] < NEAR; return p[n].astype('f4'), np.asarray(l.z)[m][n].astype('f4'), np.asarray(l.intensity)[m][n], k[m][n].astype('u1')
+    n = t.query(p, distance_upper_bound=NEAR)[0] < NEAR; b = (k[m] == 17) & ~n; n[b] = cKDTree(BR).query(p[b], distance_upper_bound=14.)[0] < 14.; return p[n].astype('f4'), np.asarray(l.z)[m][n].astype('f4'), np.asarray(l.intensity)[m][n], k[m][n].astype('u1')
+
+
+BR = None
+def start(b): global BR; BR = b
 
 
 @functools.cache
@@ -33,5 +48,5 @@ def photo(x0, y0, x1, y1, res=.15):
 
 
 if __name__ == '__main__':
-    with ProcessPoolExecutor(6) as ex: R = list(ex.map(one, sorted(glob.glob(str(DATA / 'laz/*.laz')))))
+    with ProcessPoolExecutor(6, initializer=start, initargs=(bridges(),)) as ex: R = list(ex.map(one, sorted(glob.glob(str(DATA / 'laz/*.laz')))))
     p, z, i, k = (np.concatenate(a) for a in zip(*R)); np.savez(DATA / 'points.npz', p=p, z=z, i=i, k=k); print(len(z), 'points,', (k == 17).sum(), 'on bridge decks')

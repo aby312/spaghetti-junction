@@ -40,3 +40,16 @@ Looked at on 1 January 2027 for shapes and colours; nothing of them is in the tr
 - [Auckland Sky Tower closeup](https://commons.wikimedia.org/wiki/File:Auckland_Sky_Tower_closeup.jpg), CC BY-SA 4.0
 - [01 Auckland New Zealand-1000138](https://commons.wikimedia.org/wiki/File:01_Auckland_New_Zealand-1000138.jpg), CC BY-SA 3.0 nz
 - [Crossing the bridge north to south, February 2026](https://www.youtube.com/watch?v=U0OuwNE6fEs), a film from the driver's seat: arch ends, lamps, signals
+
+## City streets and overpasses
+Looked at on 1 January 2027, for looks only.
+
+- [Driving Auckland CBD 4K HDR](https://www.youtube.com/watch?v=HcYXsNdbqkQ): 65 minutes, looked at from 0 to 7 minutes: motorway exit, traffic lights on ochre poles with arms over the road, black boards with a white edge
+- [Upper deck bus ride along Symonds Street to Wellesley Street](https://www.youtube.com/watch?v=MShFiZFOjIE): yellow double middle line, dark wide footpaths with kerbs, street lamps, a planted strip in the middle of the southern part, grey signal poles at Airedale Street
+- [Drive Auckland City Centre 2021](https://www.youtube.com/watch?v=pxZpV4PPE2A): Nelson Street from about 15:30
+- [Hopetoun Street, Auckland PA03](https://commons.wikimedia.org/wiki/File:Hopetoun_Street,_Auckland_PA03.jpg), CC0
+- [Looking over CMJ from Hopetoun Street Bridge](https://commons.wikimedia.org/wiki/File:Looking_over_CMJ_from_Hopetoun_Street_Bridge.JPG), Public domain
+- [Sky Tower On Hobson Street View](https://commons.wikimedia.org/wiki/File:Sky_Tower_On_Hobson_Street_View.jpg), Public domain
+- [Hobson Street and Quay Street intersection, Auckland](https://commons.wikimedia.org/wiki/File:Hobson_Street_and_Quay_Street_intersection,_Auckland.jpg), CC BY 3.0 pl
+
+Still without a film: the Wellesley Street ramp, Grafton Road, the Port ramp, Alten Road, Gillies Avenue, Onewa and Stafford Road, and driving over the bridges of Newton Road, Karangahape Road, Khyber Pass Road and Grafton Bridge.
