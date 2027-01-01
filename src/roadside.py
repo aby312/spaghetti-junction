@@ -65,11 +65,11 @@ def signals(B):
 
 def lamp(B, p, u, m):
     """A head 1.3 m high that faces the traffic coming along u; its back is black."""
-    s = np.r_[-u[1], u[0], 0.] * .32; h = np.r_[0, 0, .65]; f = np.r_[u, 0] * .09; P = np.array([p + s - h - f, p - s - h - f, p - s + h - f, p + s + h - f]); F = np.array([[0, 1, 2], [0, 2, 3]]); nn = np.cross(P[1] - P[0], P[2] - P[0])[:2] @ u; B.put('signalhead', P, F if nn < 0 else F[:, ::-1], [[0, 1], [1, 1], [1, 0], [0, 0]], m); B.box(p - h * .97, p + h * .97, .17, B.DARK); Q = P + 2 * f * .9; B.put('signalback', Q, F[:, ::-1] if nn < 0 else F, np.zeros((4, 2)), B.DARK)
+    s = np.r_[-u[1], u[0], 0.] * .32; h = np.r_[0, 0, .65]; f = np.r_[u, 0] * .135; P = np.array([p + s - h - f, p - s - h - f, p - s + h - f, p + s + h - f]); F = np.array([[0, 1, 2], [0, 2, 3]]); nn = np.cross(P[1] - P[0], P[2] - P[0])[:2] @ u; B.put('signalhead', P, F if nn < 0 else F[:, ::-1], [[0, 1], [1, 1], [1, 0], [0, 0]], m); B.box(p - h * .97, p + h * .97, .17, B.DARK); Q = P + 2 * f * .9; B.put('signalback', Q, F[:, ::-1] if nn < 0 else F, np.zeros((4, 2)), B.DARK)
 
 
 def slabs():
-    r = np.random.default_rng(6); im = np.zeros((256, 256, 3), 'f4') + np.array((122, 121, 117)); im += r.normal(0, 5, (256, 256, 1)); im *= r.uniform(.94, 1.05, (2, 1)).repeat(128, 0)[:, :, None]; im[::128] *= .7; im[1::128] *= .8; return im.clip(0, 255).astype('u1')
+    r = np.random.default_rng(6); im = np.zeros((256, 256, 3), 'f4') + np.array((92, 92, 89)); im += r.normal(0, 5, (256, 256, 1)); im *= r.uniform(.94, 1.05, (2, 1)).repeat(128, 0)[:, :, None]; im[::128] *= .7; im[1::128] *= .8; return im.clip(0, 255).astype('u1')
 
 
 def kerbs(B, wide=1.9, high=.11):

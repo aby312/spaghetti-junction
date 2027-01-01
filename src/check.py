@@ -44,4 +44,7 @@ if __name__ == '__main__':
     import line
     for lay, f in (('freeroam', 'tour'), ('ramps', 'ramps')):
      t = np.load(DATA / f'{f}.npz'); p, L, R_ = t['line'], t['L'], t['R']; S_ = solid_points(wall); S_ = S_[cKDTree(p).query(S_[:, :2])[0] < 16]; h = H(S_, -2., .5); a, b = line.room(p, t['z'], t['x'], S_[~(h > -.15)]); k = (a < L + .3) | (b < R_ + .3); dl = np.maximum(-np.diff(L), -np.diff(R_)).max() / 2; say(not k.any() and dl < .08, f'{lay}: the drivers\' side limits stay clear of every wall ({k.sum()} places not{", first " + str(p[k][0].round().tolist()) if k.any() else ""}), narrowest {min(L.min(), R_.min()):.1f} m from the line, closing in {dl * 100:.0f} cm per metre at most')
+    SL_ = solid_points(wall); K2 = cKDTree(SL_[:, :2])     # anything a car on the drivers' line would hit: sideways, 15 cm to 1.3 m over the road
+    for lay, f in (('freeroam', 'tour'), ('ramps', 'ramps'), ('grafton', 'grafton')):
+        t = np.load(DATA / f'{f}.npz'); p, z = t['line'], t['z']; near2 = [(np.hypot(*(SL_[q, :2] - p[i]).T).min(), i) for i, q in enumerate(K2.query_ball_point(p, 1.3)) for q in [np.array(q, int)] if len(q) for q in [q[(SL_[q, 2] - z[i] > .15) & (SL_[q, 2] - z[i] < 1.3)]] if len(q)]; say(not near2, f'{lay}: nothing solid within 1.3 m of the drivers\' line' if not near2 else f'{lay}: ON THE LINE: {len(near2)} places, closest {min(near2)[0]:.2f} m at {p[min(near2)[1]].round().tolist()}')
     print('ALL GOOD' if not bad else f'{len(bad)} THINGS WRONG')

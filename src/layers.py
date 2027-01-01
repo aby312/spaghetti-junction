@@ -15,7 +15,7 @@ t0 = time.time(); say = lambda *a: print(f'{time.time() - t0:4.0f} s', *a, flush
 
 
 PADS = [((1343., 628.), 15.5), ((1059., 462.5), 8.5), ((925., 357.), 8.)]  # paved ground wider than the roads through it, for the drift loop: Stanley Street at Alten Road (the hairpin), and the inside of the corner from Grafton Road into the Port ramp (made up); the corner off the Wellesley Street ramp
-NUDGE = [((-682.3, 1627.3), (-619.1, 1578.4), .9), ((-967.8, 1735.3), (-1025.3, 1752.6), 1.0), ((-1499.9, 2254.8), (-1516.1, 2361.5), 0.6)]                      # from, to (places on a road), metres to the left: beside a bridge whose edge wall needs the room
+NUDGE = [((-682.3, 1627.3), (-619.1, 1578.4), .9), ((-967.8, 1735.3), (-1025.3, 1752.6), 1.0), ((-1499.9, 2254.8), (-1516.1, 2361.5), 0.6), ((-844.0, -857.8), (-889.6, -905.5), .9), ((-901.7, -891.7), (-856.6, -843.6), .9)]                      # from, to (places on a road), metres to the left: beside a bridge whose edge wall needs the room
 ARCH = (-1049., 3242.), 215.                      # middle of the Harbour Bridge's arch, and how far its steel reaches: src/bridge.py builds it
 FOLLOW = [((1309., 655.), 14.)]                  # Alten Road, where its two one-way halves part
 LOT = lambda u, v: (1108. + .7071 * u - .7071 * v, 394. + .7071 * u + .7071 * v)      # the car park between Stanley Street and the motorway: metres along it (north-east), and towards the motorway
@@ -82,14 +82,15 @@ def level(R, N, most=1.6):
 
 
 def apart(R, N, need=1.5, most=1.7):
-    """Two roads at different heights whose lanes lie over one another's edges in the map data: each gives way sideways until `need` metres lie between the lanes, for the wall. Eased in and out over 25 m; roads that run into one another at one height stay."""
+    """Two roads at different heights whose lanes lie over one another's edges in the map data: each gives way sideways until `need` metres lie between the lanes, for the wall. Motorway lanes that face one another at the same height give way too, to 1.15 m: the barrier down the middle stands there. Eased in and out over 25 m; roads that run into one another at one height stay."""
     from scipy.ndimage import gaussian_filter1d as G1, maximum_filter1d
     from roads import seal_width
-    c, h, n, t = (np.concatenate([r[k] for r in R]) for k in ('c', 'h', 'n', 't')); lw = np.concatenate([seal_width(N, r) for r in R]); at = np.r_[0, np.cumsum([len(r['h']) for r in R])]; own = np.repeat(np.arange(len(R)), np.diff(at)); idx = np.arange(len(h)); move = np.zeros(len(h))
+    c, h, n, t = (np.concatenate([r[k] for r in R]) for k in ('c', 'h', 'n', 't')); lw = np.concatenate([seal_width(N, r) for r in R]); at = np.r_[0, np.cumsum([len(r['h']) for r in R])]; own = np.repeat(np.arange(len(R)), np.diff(at)); idx = np.arange(len(h)); move = np.zeros(len(h)); big = np.concatenate([[N[o]['kind'] in ('motorway', 'motorway_link') and not N[o]['name'].startswith('Turn') for o in r['own']] for r in R])
+    lim = np.full(len(h), most)
     for turn in range(3):
-        cc = c + n * move[:, None]; d, j = cKDTree(cc).query(cc, 40, distance_upper_bound=18.); ok = np.isfinite(d); j = np.where(ok, j, 0); e = cc[j] - cc[:, None]; u, v = (e * t[:, None]).sum(2), (e * n[:, None]).sum(2); dh = np.abs(h[j] - h[:, None]); ok &= (np.abs(u) < STEP) & (dh > .3) & (dh < 4.5) & (np.abs((t[j] * t[:, None]).sum(2)) > .85) & ((own[j] != own[:, None]) | (np.abs(j - idx[:, None]) > 40)) & (np.abs(v) > .8); lack = np.where(ok, (lw[j] + lw[:, None]) / 2 + need - np.abs(v), 0).clip(0); k = lack.argmax(1); s = lack[idx, k] * -np.sign(v[idx, k]) / 2
+        cc = c + n * move[:, None]; d, j = cKDTree(cc).query(cc, 40, distance_upper_bound=18.); ok = np.isfinite(d); j = np.where(ok, j, 0); e = cc[j] - cc[:, None]; u, v = (e * t[:, None]).sum(2), (e * n[:, None]).sum(2); dh = np.abs(h[j] - h[:, None]); facing = (t[j] * t[:, None]).sum(2) < -.85; facing &= big[j] & big[:, None] & (dh < 1.4); ok &= (np.abs(u) < STEP) & ((dh > .3) | facing) & (dh < 4.5) & (np.abs((t[j] * t[:, None]).sum(2)) > .85) & ((own[j] != own[:, None]) | (np.abs(j - idx[:, None]) > 40)) & (np.abs(v) > .8); lim[(ok & facing & (np.abs(v) < (lw[j] + lw[:, None]) / 2 + 1.15)).any(1)] = 2.9; lack = np.where(ok, (lw[j] + lw[:, None]) / 2 + np.where(dh > .3, need, 1.15) - np.abs(v), 0).clip(0); k = lack.argmax(1); s = lack[idx, k] * -np.sign(v[idx, k]) / 2
         for a, b in zip(at, at[1:]):
-            q = s[a:b]; g = np.where(q > 0, maximum_filter1d(q, 9), -maximum_filter1d(-q, 9)) if (q > 0).any() != (q < 0).any() else q; g = maximum_filter1d(q.clip(0), 9) - maximum_filter1d((-q).clip(0), 9); move[a:b] = np.clip(move[a:b] + G1(g, 5., mode='nearest'), -most, most)
+            q = s[a:b]; g = np.where(q > 0, maximum_filter1d(q, 9), -maximum_filter1d(-q, 9)) if (q > 0).any() != (q < 0).any() else q; g = maximum_filter1d(q.clip(0), 9) - maximum_filter1d((-q).clip(0), 9); L_ = G1(maximum_filter1d(lim[a:b], 31), 8., mode='nearest'); move[a:b] = np.clip(move[a:b] + G1(g, 5., mode='nearest'), -L_, L_)
     for a, b in zip(at, at[1:]): f = np.minimum(np.arange(b - a), np.arange(b - a)[::-1]) / 12.; move[a:b] *= np.clip(f, 0, 1)            # roads still meet at their ends
     for p_, q_, by in NUDGE: i, u0, u1 = where(R, p_, q_); u0, u1 = u0 * STEP, u1 * STEP; k = np.arange(at[i + 1] - at[i]) * STEP; move[at[i]:at[i + 1]] += by * np.clip(np.minimum(k - u0 + 40, u1 + 40 - k) / 40, 0, 1)
     for r, a, b in zip(R, at, at[1:]): r['c'] = r['c'] + r['n'] * move[a:b, None]

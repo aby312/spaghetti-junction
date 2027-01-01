@@ -399,6 +399,27 @@ def edges():
     lap(f'{tot / 1e3:.1f} km of barrier, {med / 1e3:.1f} km of it down the middle besides')
 
 
+def close_edges():
+    """Every edge of a motorway, ramp or bridge that has nothing solid beside it gets a barrier: src/edges_check.py goes along all of them, and this fills in what it finds. Between opposite carriageways in the middle of the gap; elsewhere just past the seal. The older rules missed the middle of both motorways, because each runs out and back as one road."""
+    import re, edges_check as C; put_ = []; tot = {'OPPOSITE': 0., 'OPEN': 0.}; AI = [np.load(DATA / f'{k}.npz')['line'] for k in ('tour', 'ramps', 'grafton') if (DATA / f'{k}.npz').exists()]; AI = cKDTree(np.vstack(AI)) if AI else None          # never across the computer drivers' way (lines of the last build)
+    def roofed(q): p = np.array([q[5:7]]); z = ground(p)[0]; return any((lambda e: 0 <= e[0] < d['m'].shape[1] and 0 <= e[1] < d['m'].shape[0] and d['m'][e[1], e[0]] and d['h'][e[1], e[0]] > z + 3.)(np.round(p[0] - d['o']).astype(int)) for d in D)
+    for turn in range(3):
+        S = solid_('\\d+WALL_(?!bank|pole|box)'); A = C.classify(S); n = 0
+        for what in ('OPPOSITE', 'OPEN'):
+            for m_, i, sd, s0, s1, _, _ in C.runs_of([q for q in A if q[7] or (q[8] == 1 or roofed(q)) and what == 'OPEN' and q[3] == what], what):
+                r = R[i]; D_ = {q[1]: q[4] for q in A if q[0] == i and q[2] == sd and q[3] == what and s0 <= q[1] <= s1}; k = np.arange(max(s0 // 2 - 2, 0), min(s1 // 2 + 3, len(r['c']))); lw = seal(r)[k] / 2; gap = np.interp(k * 2, sorted(D_), [D_[v] for v in sorted(D_)]); o = lw + gap / 2 if what == 'OPPOSITE' else np.maximum(r['w'][k] / 2 + .15, lw + .5); o = G1(o, 2., mode='nearest') if len(o) > 5 else o; p = r['c'][k] + r['n'][k] * (sd * o)[:, None]; zr = r['h'][k] + r['x'][k] * sd * o; z = top(p, zr); z = np.where(np.abs(z - zr) < 1.4, z, zr); ok = ~within(p, zr, .3 if what == 'OPEN' else .12 if turn < 1 else .0, lanes=True, flat=1.3) & ~onpad(p, .3)
+                if put_: ok &= cKDTree(np.vstack(put_)).query(p)[0] > 1.
+                if AI is not None: ok &= AI.query(p)[0] > 1.9
+                for q in runs(ok, 3 if W_big(r, k) else 6):                      # no stubs: shorter than 10 m they only stand in the way of a junction
+                    e = np.c_[p[q], z[q]]; put_.append(e[:, :2]); rail('median' if what == 'OPPOSITE' else 'barrier', e, (True, True) if len(q) > 8 else (False, False)); tot[what] += 2. * (len(q) - 1); n += 1
+        if not n: break
+    lap(f"edges closed: {tot['OPPOSITE'] / 1e3:.2f} km down the middle, {tot['OPEN']:.0f} m elsewhere")
+
+
+def W_big(r, k): return np.mean([N[o]['kind'] in BIG for o in r['own'][k]]) > .9
+def solid_(pat): import re; from hits import solid_points; return solid_points(np.concatenate([V[I][:, :3].reshape(-1, 3, 3) for n, V, I, *_ in a.MESH if re.match(pat, n)]).astype(float)[:, :, [0, 2, 1]] * (1, -1, 1))
+
+
 def lines():
     """White paint: both edges and broken lines between lanes, 3 m on and 7 m off; none inside another road that has the right of way."""
     V, T, U, b = [], [], [], 0
@@ -636,7 +657,7 @@ def pits():
 
 if __name__ == '__main__':
     import shutil; [shutil.rmtree(OUTD / q, ignore_errors=True) for q in ('ai', 'data', 'ui', 'freeroam', 'grafton', 'ramps')]; [(OUTD / q).unlink(missing_ok=True) for q in ('models.ini', 'map.png')]; OUTD.mkdir(parents=True, exist_ok=True); CONC = a.plain('concrete', a.tex('concrete', aged((140, 137, 129), 3)), .9); PANEL = a.plain('panel', a.tex('panel', aged((134, 132, 126), 5, .15, 4)), .9); FOLD = a.plain('folded', a.tex('folded', folded()), .9); CONC2 = colour('concrete_dark', (128, 125, 118)); CONC3 = colour('concrete_pale', (196, 194, 188)); CREAM = colour('cream', (206, 192, 156)); RIBBED = a.plain('ribbed', a.tex('ribbed', ribbed()), .9); LIGHT = colour('lightstrip', (255, 236, 190), glow=3.); DARK = colour('dark', (40, 40, 40)); STEEL = colour('steel', (150, 153, 155), .6); [twin(m) for m in (CONC, CONC2, CREAM, RIBBED, PANEL, FOLD)]; WATER = a.plain('water', a.tex('water', waves()), .08); WHITE = colour('white_paint', (226, 226, 220), .8, 4); ROOF = [colour('roof_a', (118, 118, 116)), colour('roof_b', (150, 150, 148)), colour('roof_c', (104, 84, 76))]
-    land(); walls(); screens(); decks(); covered(); holes(); edges(); guard(); lines(); lamps(); gantries(); overhead(); bends(); import bridge; bridge.build(sys.modules[__name__]); import roadside; roadside.build(sys.modules[__name__]); town()
+    land(); walls(); screens(); decks(); covered(); holes(); edges(); guard(); close_edges(); lines(); lamps(); gantries(); overhead(); bends(); import bridge; bridge.build(sys.modules[__name__]); import roadside; roadside.build(sys.modules[__name__]); town()
     np.save(DATA / 'lamps.npy', np.array(LAMPS)); painted(); import routes; E = routes.make(sys.modules[__name__]); os.environ.get('ORIGINAL') and pits(); lap('routes')
     with ThreadPoolExecutor(6) as ex: [None for _ in ex.map(lambda n: len(a.packed(n)), list(a.TEX))]
     lap('pictures packed'); a.write(OUTD / f'{ID}.kn5')

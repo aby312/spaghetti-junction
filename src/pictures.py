@@ -30,7 +30,9 @@ def dds(im):
     """Packed as the writer of the Scenic Drive project does it (src/ac.py), without starting that project."""
     import importlib.util, struct
     global BC
-    if 'BC' not in globals(): q = importlib.util.spec_from_file_location('bc_', 'C:/Projects/scenic-drive-nz/src/bc.py'); sys.path.append('C:/Projects/scenic-drive-nz/src'); BC = importlib.util.module_from_spec(q); q.loader.exec_module(BC)
+    if 'BC' not in globals():
+        (DATA / 'numba').mkdir(exist_ok=True); os.environ['NUMBA_CACHE_DIR'] = str(DATA / 'numba'); import numba; numba.config.reload_config()          # compiled code of our own: kept beside bc.py it was saved in a form nobody could load again
+        q = importlib.util.spec_from_file_location('bc_', 'C:/Projects/scenic-drive-nz/src/bc.py'); sys.path.append('C:/Projects/scenic-drive-nz/src'); BC = importlib.util.module_from_spec(q); sys.modules['bc_'] = BC; q.loader.exec_module(BC)
     f = im.astype('f4'); h, w = f.shape[:2]; out, H, W = [], h, w
     while True:
         q = np.zeros((-(-H // 4) * 4, -(-W // 4) * 4, 4), 'f4'); q[..., :3] = np.pad(f, ((0, -H % 4), (0, -W % 4), (0, 0)), 'edge'); out.append(BC._blocks(q, False).tobytes())
@@ -39,9 +41,18 @@ def dds(im):
     return b'DDS ' + struct.pack('<7I44x', 124, 0xA1007, h, w, len(out[0]), 0, len(out)) + struct.pack('<2I4s5I', 32, 4, b'DXT1', 0, 0, 0, 0, 0) + struct.pack('<5I', 0x401008, 0, 0, 0, 0) + b''.join(out)
 
 
+def move(a, b):
+    """Two workers can finish the same picture at once, and Windows refuses the second while the first is being put in place: either will do."""
+    try: a.replace(b)
+    except PermissionError:
+        time.sleep(.5)
+        if b.exists(): a.unlink(missing_ok=True)
+        else: a.replace(b)
+
+
 def one(a):
-    job, f = a; import world; cv2.setNumThreads(1); x0, y0, w, h, res, k, size = job; im = world.paint(x0, y0, w, h, res, None if k is None else world.D[k]); im = im if size is None else cv2.resize(im, size, interpolation=cv2.INTER_AREA); t = f.with_suffix('.part.png'); cv2.imwrite(str(t), im[..., ::-1], [cv2.IMWRITE_PNG_COMPRESSION, 1]); t.replace(f); c = DDS / f'{key(im)}.dds'
-    if not c.exists(): w_ = c.with_suffix(f'.{os.getpid()}.part'); w_.write_bytes(dds(im)); w_.replace(c)
+    job, f = a; import world; cv2.setNumThreads(1); x0, y0, w, h, res, k, size = job; im = world.paint(x0, y0, w, h, res, None if k is None else world.D[k]); im = im if size is None else cv2.resize(im, size, interpolation=cv2.INTER_AREA); t = f.with_suffix(f'.{os.getpid()}.part.png'); cv2.imwrite(str(t), im[..., ::-1], [cv2.IMWRITE_PNG_COMPRESSION, 1]); move(t, f); c = DDS / f'{key(im)}.dds'
+    if not c.exists(): w_ = c.with_suffix(f'.{os.getpid()}.part'); w_.write_bytes(dds(im)); move(w_, c)
     return 1
 
 
