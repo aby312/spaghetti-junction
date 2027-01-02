@@ -237,6 +237,7 @@ BARRIER = [(.34, -.5), (.32, 0.), (.24, .3), (.13, .95), (-.13, .95), (-.24, .3)
 
 
 def decks():
+    import bridge as bridge_
     for n, d in enumerate(D):
         E = outline(d); thin = slab(d); P, S, holes, b = [], [], [], 0
         for p, hole in E:
@@ -250,6 +251,7 @@ def decks():
         if len(under): i, inv = np.unique(under, return_inverse=True); W_ = V[i] - np.c_[0 * z[i], 0 * z[i], thick[i]]; f = inv.reshape(-1, 3); q = ax(W_); m = np.cross(q[f[:, 1]] - q[f[:, 0]], q[f[:, 2]] - q[f[:, 0]])[:, 1] > 0; f[m] = f[m][:, ::-1]; a.solid('under', q, W_[:, :2] / 6, [(CONC2, f)], None)
         for p, hole in E:                                                          # parapets, not where the deck meets the ground
             z0 = deck(d, p); z = G1(z0, 3. if len(p) < 60 else 5., mode='wrap'); fall = z - ground(p); th = thin(p); t = np.roll(p, -1, 0) - np.roll(p, 1, 0); t /= np.hypot(*t.T)[:, None]; nl = np.c_[-t[:, 1], t[:, 0]]; free = ~within(p - nl * 1.6, z, 0., flat=.7); side_ = rims.close((fall > .5) & free, 4, 4); dn_, jn = TREE.query(p, 10); hit = (np.abs(SH[jn] - z[:, None]) < 1.) & (np.abs(((p[:, None] - SC[jn]) * SN[jn]).sum(2)) < SW[jn] / 2 + 2.5); big_ = (hit & SKIND[jn]).any(1); ok = rims.close(((fall > .75) | (big_ & (fall > -.6))) & free & ~np.any([within(p, zz_, 0., lanes=True, flat=1.3) for zz_ in (z, z0, z0 - 1.6)], 0), 4, 5) & ~np.any([within(p + nl * .42, zz_, .1, lanes=True, flat=1.) for zz_ in (z, z0, z0 - 1.)], 0) & ~(~big_ & (np.abs(ground(p - nl * 3.) - z) < 1.))        # no railing across the end of a bridge
+            if bridge_.foot(d): ok = ok & False
             for v, what in ((side_, 0), (ok, 1)):
                 r_ = 0 if v.all() or not v.any() else int(np.flatnonzero(~v)[0]); i_ = np.roll(np.arange(len(p)), -r_); i_ = np.r_[i_, i_[0]]
                 for q in runs(v[i_]):
@@ -623,6 +625,7 @@ def trees(P):
     S_ = []; gr = green(); bm = m                          # dense shrubs from the barrier up the bank, where the photo is green (films)
     for o in RIMS:
         for lo_, hi_, st in ((1.2, 2.6, 2), (2.8, 5.0, 3), (5.2, 8.5, 4)): k = np.arange(rng.integers(0, st), len(o['p']), st); k = k[~o['cut'][k]]; S_.append(np.c_[o['p'][k] - o['n'][k] * rng.uniform(lo_, hi_, (len(k), 1)) + rng.normal(0, .4, (len(k), 2)), rng.gamma(9., .2, len(k)).clip(.9, 3.4)])
+    gy, gx = np.gradient(cv2.GaussianBlur(GROUND.astype('f4'), (0, 0), 1.5)); yy, xx = np.nonzero((np.hypot(gx, gy) > .22) & gr & (rng.random(gr.shape) < 1 / 7.)); q = np.c_[xx + X0, yy + Y0] + rng.uniform(-.5, .5, (len(xx), 2)); big_ = SKIND.astype(bool); far = cKDTree(SC[big_]).query(q, distance_upper_bound=42.)[0]; q = q[(far > 8) & np.isfinite(far)]; q = q[rng.permutation(len(q))[:38000]]; S_.append(np.c_[q, rng.gamma(9., .27, len(q)).clip(1.2, 4.6)]); print('   shrubs on the banks:', len(q))      # steep ground by the motorway is planted all over (drives of 2 Jan 2027)
     S_ = np.vstack(S_); q = np.round(S_[:, :2] - (X0, Y0)).astype(int); k = (q >= 0).all(1) & (q[:, 0] < NX) & (q[:, 1] < NY); S_, q = S_[k], q[k]; k = gr[q[:, 1], q[:, 0]] & (bm[q[:, 1], q[:, 0]] == 0) & (TURNLAND[q[:, 1], q[:, 0]] < .3); S_ = S_[k]; zs = np.array(map_coordinates(GROUND, [S_[:, 1] - Y0, S_[:, 0] - X0], order=1)); no = within(S_[:, :2], zs, 1.0, flat=25.) | onpad(S_[:, :2], 1.)
     for d in D: xy = np.round(S_[:, :2] - d['o']).astype(int); H, W = d['m'].shape; k = (xy[:, 0] >= 0) & (xy[:, 1] >= 0) & (xy[:, 0] < W) & (xy[:, 1] < H); k[k] &= d['m'][xy[k, 1], xy[k, 0]]; no |= k
     S_, zs = S_[~no], zs[~no]; print('   shrubs along the edges:', len(S_)); P, z = np.vstack([P[~bad], S_]), np.r_[z[~bad], zs]; B = {}; d_, j_ = TREE.query(P[:, :2], 160); e_ = P[:, None, :2] - SC[j_]; side_ = np.where((np.abs((e_ * ST[j_]).sum(2)) < 4) & (SH[j_] > z[:, None] - 5) & (SH[j_] < z[:, None] + P[:, 2:] + 1), np.abs((e_ * SN[j_]).sum(2)) - SLW[j_] / 2, 99.).min(1); lim = np.maximum((side_ + .3) / .6, 1.)         # a crown is up to 1.2 times as wide as the tree is tall
@@ -657,7 +660,7 @@ def pits():
 
 if __name__ == '__main__':
     import shutil; [shutil.rmtree(OUTD / q, ignore_errors=True) for q in ('ai', 'data', 'ui', 'freeroam', 'grafton', 'ramps')]; [(OUTD / q).unlink(missing_ok=True) for q in ('models.ini', 'map.png')]; OUTD.mkdir(parents=True, exist_ok=True); CONC = a.plain('concrete', a.tex('concrete', aged((140, 137, 129), 3)), .9); PANEL = a.plain('panel', a.tex('panel', aged((134, 132, 126), 5, .15, 4)), .9); FOLD = a.plain('folded', a.tex('folded', folded()), .9); CONC2 = colour('concrete_dark', (128, 125, 118)); CONC3 = colour('concrete_pale', (196, 194, 188)); CREAM = colour('cream', (206, 192, 156)); RIBBED = a.plain('ribbed', a.tex('ribbed', ribbed()), .9); LIGHT = colour('lightstrip', (255, 236, 190), glow=3.); DARK = colour('dark', (40, 40, 40)); STEEL = colour('steel', (150, 153, 155), .6); [twin(m) for m in (CONC, CONC2, CREAM, RIBBED, PANEL, FOLD)]; WATER = a.plain('water', a.tex('water', waves()), .08); WHITE = colour('white_paint', (226, 226, 220), .8, 4); ROOF = [colour('roof_a', (118, 118, 116)), colour('roof_b', (150, 150, 148)), colour('roof_c', (104, 84, 76))]
-    land(); walls(); screens(); decks(); covered(); holes(); edges(); guard(); close_edges(); lines(); lamps(); gantries(); overhead(); bends(); import bridge; bridge.build(sys.modules[__name__]); import roadside; roadside.build(sys.modules[__name__]); town()
+    land(); walls(); screens(); decks(); covered(); holes(); edges(); guard(); close_edges(); lines(); lamps(); gantries(); overhead(); bends(); import bridge; bridge.build(sys.modules[__name__]); import roadside; roadside.build(sys.modules[__name__]); import noses; noses.build(sys.modules[__name__]); town()
     np.save(DATA / 'lamps.npy', np.array(LAMPS)); painted(); import routes; E = routes.make(sys.modules[__name__]); os.environ.get('ORIGINAL') and pits(); lap('routes')
     with ThreadPoolExecutor(6) as ex: [None for _ in ex.map(lambda n: len(a.packed(n)), list(a.TEX))]
     lap('pictures packed'); a.write(OUTD / f'{ID}.kn5')

@@ -25,6 +25,23 @@ def prism(B, name, L, mat, surface=None):
         P = L[k, :-1]; F = np.array([[0, i, i + 1] for i in range(1, m - 1)]); nn = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]).sum(0); ax = L[-1].mean(0) - L[0].mean(0); B.put(name, P, F if (nn @ ax) * s > 0 else F[:, ::-1], P[:, :2] / 7, mat, surface)
 
 
+FOOT, FDIR = np.array([-690.70, 1615.16]), np.array([.459, .888])      # Jacobs Ladder footbridge at St Marys Bay: middle and direction
+def foot(d):
+    """Is this deck that footbridge? It gets a steel truss, no concrete edge."""
+    y, x = np.nonzero(d['m']); return 200 < len(x) < 900 and np.hypot(x.mean() + d['o'][0] - FOOT[0], y.mean() + d['o'][1] - FOOT[1]) < 8
+
+
+def ladder(B):
+    """Its truss: floor 11.2 to 11.6 m and roof 3.1 m above from the laser survey, 4.6 m wide; the zigzag from a drive under it."""
+    G = B.colour('foot_steel', (132, 138, 134), .5); n = np.array([-FDIR[1], FDIR[0]]); S = np.linspace(-52, 46, 29); z = lambda s: float(np.interp(s, (-52, -4, 46), (11.15, 11.62, 11.15))); P = lambda s, w, h: np.r_[FOOT + FDIR * s + n * (w + .012 * s), z(s) + h]
+    for i, (a, b) in enumerate(zip(S, S[1:])):
+        m = (a + b) / 2
+        for w in (-2.3, 2.3):
+            B.box(P(a, w, .05), P(b, w, .05), .24, G); B.box(P(a, w * .8, 3.05), P(b, w * .8, 3.05), .2, G); B.box(P(a, w, .1), P(m, w * .8, 3.), .13, G); B.box(P(m, w * .8, 3.), P(b, w, .1), .13, G); B.box(P(a, w, 1.1), P(b, w, 1.1), .06, G)
+        B.box(P(m, -1.84, 3.05), P(m, 0, 3.4), .11, G); B.box(P(m, 0, 3.4), P(m, 1.84, 3.05), .11, G); B.box(P(a, 0, 3.4), P(b, 0, 3.4), .1, G)
+    B.lap('the footbridge at St Marys Bay has its steel truss')
+
+
 def build(B):
     """B: the builder (src/build.py), for its materials and shapes."""
     G = B.colour('bridge_steel', (196, 201, 200), .5, 4); D = B.colour('bridge_steel_dark', (150, 157, 157), .6, 4); C = B.colour('bridge_pier', (164, 161, 152), .9, 7); R = B.colour('bridge_rail', (120, 126, 126), .5); up, low = top, lambda s: deck(s) + .7; n = 0; K = np.arange(-10, 11); S = MID + K * PANEL
@@ -71,7 +88,7 @@ def build(B):
     for s in np.arange(96., 1420., 34.):            # street lights along both edges, bent over the road
         for left in (True, False):
             e, d, z = edge(s, left) + (.75 if left else -.75), -1 if left else 1, deck(s); P = [w_at(s, e, z + .2), w_at(s, e, z + 7.6), w_at(s, e + d * .35, z + 8.9), w_at(s, e + d * 1.1, z + 9.6), w_at(s, e + d * 2.7, z + 9.9)]; [B.box(p, q, t, B.STEEL) for p, q, t in zip(P, P[1:], (.17, .13, .12, .11))]; B.box(P[-1], w_at(s, e + d * 3.4, z + 9.9), .24, B.DARK); B.LAMPS.append(P[-1] - (0, 0, .15))
-    signals(B); flags(B); B.lap(f'Harbour Bridge: {n} uprights, {len(PIER)} piers')
+    signals(B); flags(B); ladder(B); B.lap(f'Harbour Bridge: {n} uprights, {len(PIER)} piers')
 
 
 def ground(B, s, left): return float(B.ground(at(s, left, 0.)[None, :2])[0])

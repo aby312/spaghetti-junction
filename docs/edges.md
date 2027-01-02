@@ -9,6 +9,6 @@ Reasons for no barrier:
 - **Inside:** the made-up paved ground of the Grafton loop.
 - **Ends of the map, Onewa Road and a few bridge ends:** the two directions run into one another within some metres, or the computer drivers' line passes there.
 
-City streets have kerbs. They get a barrier only on bridges, beside drops and under overpasses. The barrier down the middle of the Harbour Bridge is left out on purpose.
+City streets have kerbs. They get a barrier only on bridges, beside drops and under overpasses. The Harbour Bridge has a movable concrete barrier between the two directions of its four middle lanes. It is left out on purpose (Tony, 2 January 2027), and so are the road works that stood there that day. All four middle lanes run north, as in OpenStreetMap.
 
 The real centre barrier on SH1 and SH16 is concrete, about 0.9 m high (docs/films.md). Ours is the same shape, 0.95 m.

@@ -102,7 +102,7 @@ def paint(x0, y0, w, h, res, d=None):
     m = ribbons(x0, y0, n, res, (0,) if d is None else (0, 1), (lambda p: deck(d, p)) if d is not None else None, grow=.75)
     if d is None and m.any(): q_ = int(3.2 / res) | 1; m = np.maximum(m, cv2.morphologyEx(m, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (q_, q_))))          # the point between two roads that part is seal too, not a smear of photo
     if m.any():                                            # new seal: dark, with the slow light and dark of the photo and the marks of traffic
-        g = im.mean(2); s = 2.5 / res; b = cv2.GaussianBlur(np.minimum(g, 110) * m, (0, 0), s) / np.maximum(cv2.GaussianBlur(m, (0, 0), s), 1e-3); f = (b / 66).clip(.88, 1.14); v = 63 * f * (1 + .035 * soft(X, Y, 1.7, 1) + .03 * soft(X, Y, .28, 2)) ; f_, red = worn(X, Y, res, d, m); v = v * f_; road = np.stack([v * (1. + .20 * red), v * (1 - .08 * red), v * (.99 - .15 * red)], -1); im = im * (1 - m[..., None]) + road * m[..., None]
+        g = im.mean(2); s = 2.5 / res; b = cv2.GaussianBlur(np.minimum(g, 110) * m, (0, 0), s) / np.maximum(cv2.GaussianBlur(m, (0, 0), s), 1e-3); f = (b / 66).clip(.88, 1.14); v = 63 * f * (1 + .035 * soft(X, Y, 1.7, 1) + .03 * soft(X, Y, .28, 2)) ; f_, red = worn(X, Y, res, d, m); v = v * f_; road = np.stack([v * (1. - .02 * red), v * (1 - .11 * red), v * (.99 - .17 * red)], -1); im = im * (1 - m[..., None]) + road * m[..., None]
     return im.clip(0, 255).astype('u1')
 
 
@@ -119,7 +119,7 @@ def worn(X, Y, res, d, m):
     seam = inl & (np.abs(a - lw / 2 + .2) < .07) & (soft(X, Y, 9., 9) > -.1); f = np.where(seam, f * .84, f); cr = np.abs(soft(X, Y, 1.1, 11)) < .035; f = np.where(cr & (soft(X, Y, 14., 12) > 1.35), f * .74, f)
     if d is not None: f = np.where((s % 32.) < .16, f * .5, f); f = np.where(np.abs(s % 32. - .4) < .22, f * 1.18, f)
     turn = TURNLAND[np.round(Y - Y0).astype(int).clip(0, NY - 1), np.round(X - X0).astype(int).clip(0, NX - 1)]; tr = np.clip(cv2.remap(np.tile(noise(13), (2, 2)), ((v / .055 + 3 * np.sin(s / 17.)) % 512).astype('f4'), ((s / 9.) % 512).astype('f4'), cv2.INTER_LINEAR) - .8, 0, 1.3)
-    out = np.abs(v) - SLW[J] / 2 - .12; stretch = h(r, np.floor(s / 260.), 9) < .62; red = np.clip(out / .15, 0, 1) * SKIND[J] * (ln < .5) * (np.abs(v) < SW[J] / 2 + 1.) * stretch * (d is None) * (turn < .5) * (np.min([np.hypot(X - px, Y - py) - pr for (px, py), pr in PADS[:3]], 0) > 6.); return (f * (1 - .40 * tr * turn)).astype('f4').clip(.4, 1.4), red.astype('f4')        # red-brown shoulders on much of the motorway (films)
+    out = np.abs(v) - SLW[J] / 2 - .12; stretch = h(r, np.floor(s / 260.), 9) < .62; red = np.clip(out / .15, 0, 1) * SKIND[J] * (ln < .5) * (np.abs(v) < SW[J] / 2 + 1.) * stretch * (d is None) * (turn < .5) * (np.min([np.hypot(X - px, Y - py) - pr for (px, py), pr in PADS[:3]], 0) > 6.); return (f * (1 - .40 * tr * turn)).astype('f4').clip(.4, 1.4), red.astype('f4')        # dull brown shoulders, darker than the lanes, on much of the motorway (two drives of 2 Jan 2027)
 
 
 def _over(c, a, b, q):
